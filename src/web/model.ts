@@ -1,4 +1,5 @@
 import type { AgentInfo, Branch, RemoteBranchRef, RepoSnapshot, Worktree } from "../shared/types.ts";
+import { ROLE_ORDER, roleOfBranch, tagRole, type RefRole } from "./roles.ts";
 
 /** One label drawn on a commit row. */
 export type CommitLabel =
@@ -10,22 +11,21 @@ export type CommitLabel =
       isHead: boolean;
       /** A linked worktree (not the main one) that has this branch checked out. */
       worktree: Worktree | null;
+      role: RefRole | null;
     }
-  | { kind: "remote"; branch: Branch; remote: RemoteBranchRef }
-  | { kind: "tag"; name: string }
+  | { kind: "remote"; branch: Branch; remote: RemoteBranchRef; role: RefRole | null }
+  | { kind: "tag"; name: string; role: RefRole | null }
   | { kind: "detached"; worktree: Worktree; agents: AgentInfo[] };
 
+/**
+ * Order of the labels on one commit: detached HEAD, then key refs in role
+ * order (so they are never pushed into the "+N" overflow), then the rest.
+ */
 function labelRank(l: CommitLabel): number {
-  switch (l.kind) {
-    case "detached":
-      return 0;
-    case "branch":
-      return l.isHead ? 1 : l.branch.isDefault ? 2 : 3;
-    case "remote":
-      return 4;
-    case "tag":
-      return 5;
-  }
+  if (l.kind === "detached") return 0;
+  const kindRank = l.kind === "branch" ? (l.isHead ? 0 : 1) : l.kind === "remote" ? 2 : 3;
+  const roleRank = l.role ? ROLE_ORDER.indexOf(l.role) : ROLE_ORDER.length;
+  return 1 + roleRank * 4 + kindRank;
 }
 
 export function labelsByCommit(snap: RepoSnapshot): Map<string, CommitLabel[]> {
@@ -40,6 +40,7 @@ export function labelsByCommit(snap: RepoSnapshot): Map<string, CommitLabel[]> {
   );
 
   for (const b of snap.branches) {
+    const role = roleOfBranch(b, snap);
     if (b.local) {
       const synced = b.remotes.filter((r) => r.hash === b.local!.hash);
       add(b.local.hash, {
@@ -48,13 +49,14 @@ export function labelsByCommit(snap: RepoSnapshot): Map<string, CommitLabel[]> {
         syncedRemotes: synced,
         isHead: !snap.head.detached && snap.head.branch === b.local.name,
         worktree: linkedWorktreeByBranch.get(b.local.name) ?? null,
+        role,
       });
-      for (const r of b.remotes) if (r.hash !== b.local.hash) add(r.hash, { kind: "remote", branch: b, remote: r });
+      for (const r of b.remotes) if (r.hash !== b.local.hash) add(r.hash, { kind: "remote", branch: b, remote: r, role });
     } else {
-      for (const r of b.remotes) add(r.hash, { kind: "remote", branch: b, remote: r });
+      for (const r of b.remotes) add(r.hash, { kind: "remote", branch: b, remote: r, role });
     }
   }
-  for (const t of snap.tags) add(t.hash, { kind: "tag", name: t.name });
+  for (const t of snap.tags) add(t.hash, { kind: "tag", name: t.name, role: tagRole(t.name) });
   for (const w of snap.worktrees) if (w.detached && w.head && !w.prunable) {
       const agents = snap.agents?.unattached.find((u) => u.worktreePath === w.path)?.agents ?? [];
       add(w.head, { kind: "detached", worktree: w, agents });

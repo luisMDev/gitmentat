@@ -3,7 +3,11 @@ import { ChevronRight, Download, EllipsisVertical, ExternalLink as ExternalIcon,
 import type { Branch, GithubRepoStatus, RepoEntry, RepoSnapshot, RepoSyncState } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { computeGraph } from "../graph/lanes.ts";
-import { laneColor } from "../graph/colors.ts";
+import { lanePaint, roleLanes } from "../graph/roleLanes.ts";
+import { keyRefs, pinRoleBranches, roleOfBranch, ROLE_META, ROLE_ORDER, tagRole, type KeyRef, type RefRole } from "../roles.ts";
+import { createViewportStore } from "../viewport.ts";
+import { KeyRefsStrip } from "./KeyRefsStrip.tsx";
+import type { CommitMarker } from "./GraphCell.tsx";
 import { ExternalLink } from "./ExternalLink.tsx";
 import { ago, displayPath, untilTime } from "../format.ts";
 import { sortBranches } from "../model.ts";
@@ -13,7 +17,7 @@ import { GithubDetail } from "./GithubDetail.tsx";
 import { matchesAgentFilter, type AgentFilter } from "../agentModel.ts";
 import { GithubStatusBar } from "./GithubStatusBar.tsx";
 import { BranchList } from "./BranchList.tsx";
-import { CommitGraph, type FocusRequest } from "./CommitGraph.tsx";
+import { CommitGraph, type FocusRequest, type RailMark } from "./CommitGraph.tsx";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./ui/button.tsx";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible.tsx";
@@ -132,9 +136,58 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
   const [detail, setDetail] = useState<GithubDetailTarget | null>(null);
   const closeDetail = useCallback(() => setDetail(null), []);
 
-  const layout = useMemo(() => computeGraph(snapshot?.commits ?? []), [snapshot?.commits]);
-  const rowIndex = useMemo(() => new Map((snapshot?.commits ?? []).map((c, i) => [c.hash, i])), [snapshot?.commits]);
   const branches = useMemo(() => (snapshot ? sortBranches(snapshot) : []), [snapshot]);
+  const viewport = useMemo(createViewportStore, []);
+
+  // Key refs: role of every branch, the landmarks strip, role-owned lanes,
+  // commit markers and the rail ticks all come from the same classification.
+  const roles = useMemo(() => {
+    const byKey = new Map<string, RefRole>();
+    if (snapshot) for (const b of snapshot.branches) {
+      const r = roleOfBranch(b, snapshot);
+      if (r) byKey.set(b.key, r);
+    }
+    return byKey;
+  }, [snapshot]);
+  // Key branch tips rank their lanes, so main keeps its color down its history.
+  const tipRank = useMemo(() => {
+    const rank = new Map<string, number>();
+    for (const b of snapshot?.branches ?? []) {
+      const role = roles.get(b.key);
+      if (!role) continue;
+      const r = ROLE_ORDER.indexOf(role);
+      if (r < (rank.get(b.tipHash) ?? Infinity)) rank.set(b.tipHash, r);
+    }
+    return rank;
+  }, [snapshot, roles]);
+  const layout = useMemo(() => computeGraph(snapshot?.commits ?? [], { tipRank }), [snapshot?.commits, tipRank]);
+  const rowIndex = useMemo(() => new Map((snapshot?.commits ?? []).map((c, i) => [c.hash, i])), [snapshot?.commits]);
+  const roleOf = useCallback((b: Branch) => roles.get(b.key) ?? null, [roles]);
+  const landmarks = useMemo(() => (snapshot ? keyRefs(snapshot) : []), [snapshot]);
+  const { paint, markers, rail } = useMemo(() => {
+    const tips: { row: number; role: RefRole }[] = [];
+    const markers = new Map<string, CommitMarker>();
+    const rail: RailMark[] = [];
+    for (const b of snapshot?.branches ?? []) {
+      const role = roles.get(b.key);
+      const row = rowIndex.get(b.tipHash);
+      if (!role || row === undefined) continue;
+      tips.push({ row, role });
+      const prev = markers.get(b.tipHash);
+      if (!prev || (prev.kind === "role" && ROLE_ORDER.indexOf(role) < ROLE_ORDER.indexOf(prev.role))) markers.set(b.tipHash, { kind: "role", role });
+    }
+    const strong = new Set(landmarks.map((l) => l.hash));
+    for (const t of snapshot?.tags ?? []) {
+      if (!tagRole(t.name)) continue;
+      if (!markers.has(t.hash)) markers.set(t.hash, { kind: "version" });
+      if (!strong.has(t.hash)) rail.push({ hash: t.hash, role: "release", title: "Version " + t.name, strong: false });
+    }
+    for (const l of landmarks) {
+      const name = l.kind === "tag" ? l.tag.name : l.branch.name;
+      rail.push({ hash: l.hash, role: l.role, title: (l.kind === "tag" ? "Latest version" : ROLE_META[l.role].title) + ": " + name, strong: true });
+    }
+    return { paint: lanePaint(roleLanes(layout, tips)), markers, rail };
+  }, [snapshot, roles, rowIndex, layout, landmarks]);
 
   const loadingMore = requestedLimit !== null && (snapshot?.commitLimit ?? 0) < requestedLimit;
 
@@ -149,17 +202,29 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
 
   const selectBranch = (b: Branch) => {
     setSelectedKey(b.key);
-    if (rowIndex.has(b.tipHash)) {
-      setMissingTip(null);
-      setFocus({ hash: b.tipHash, nonce: Date.now() });
-    } else {
-      setMissingTip(b.name);
-    }
+    focusHash(b.tipHash, b.name);
   };
 
   const colorOf = (hash: string) => {
     const i = rowIndex.get(hash);
-    return i === undefined ? null : laneColor(layout.rows[i]!.color);
+    return i === undefined ? null : paint.color(layout.rows[i]!.color);
+  };
+
+  const focusHash = (hash: string, name: string) => {
+    if (rowIndex.has(hash)) {
+      setMissingTip(null);
+      setFocus({ hash, nonce: Date.now() });
+    } else {
+      setMissingTip(name);
+    }
+  };
+
+  const selectKeyRef = (r: KeyRef) => {
+    if (r.kind === "branch") selectBranch(r.branch);
+    else {
+      setSelectedKey(null);
+      focusHash(r.hash, r.tag.name);
+    }
   };
 
   const remove = () => {
@@ -169,8 +234,12 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
   };
 
   const ghOn = !!github && github.state !== "off";
-  const keepWhenHidingMerged = (b: Branch) => b.isDefault || !isMergedBranch(b) || !!b.local?.worktreePath;
+  const keepWhenHidingMerged = (b: Branch) => {
+    const role = roles.get(b.key);
+    return b.isDefault || (!!role && role !== "release") || !isMergedBranch(b) || !!b.local?.worktreePath;
+  };
   const visibleBranches = branches.filter((b) => (!hideMerged || keepWhenHidingMerged(b)) && (!filter || matchesBranchFilter(b, filter)));
+  const { pinned, rest } = pinRoleBranches(visibleBranches, roleOf);
   const counts = useMemo(() => {
     const c: Record<BranchFilter, number> = { agents: 0, waiting: 0, "open-pr": 0, failing: 0, running: 0 };
     for (const b of branches) for (const f of FILTERS) if (matchesBranchFilter(b, f.id)) c[f.id]++;
@@ -281,6 +350,10 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
             </p>
           ) : null}
 
+          {snapshot ? (
+            <KeyRefsStrip snapshot={snapshot} refs={landmarks} rowIndex={rowIndex} viewport={viewport} now={now} onSelect={selectKeyRef} />
+          ) : null}
+
           {sync?.snapshotError ? <p className="pane-error">Cannot read this repository: {sync.snapshotError}</p> : null}
           {error ? (
             <p className="pane-error" onClick={() => setError(null)} title="Click to dismiss">
@@ -337,7 +410,7 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
                 ) : null}
               </div>
               <CollapsibleContent className="branches-body">
-                <BranchList snapshot={snapshot} branches={visibleBranches} colorOf={colorOf} onSelect={selectBranch} selectedKey={selectedKey} />
+                <BranchList snapshot={snapshot} pinned={pinned} branches={rest} roleOf={roleOf} colorOf={colorOf} onSelect={selectBranch} selectedKey={selectedKey} />
                 {filter && visibleBranches.length === 0 ? (
                   <p className="branches-note">
                     No branch matches this filter.{" "}
@@ -348,7 +421,7 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
                 ) : null}
                 {missingTip ? (
                   <p className="branches-note">
-                    The tip of <strong>{missingTip}</strong> is older than the {snapshot.commits.length} loaded commits.{" "}
+                    <strong>{missingTip}</strong> points to a commit older than the {snapshot.commits.length} loaded commits.{" "}
                     {snapshot.truncated ? (
                       <button type="button" className="link" onClick={loadMore}>
                         Load {LOAD_MORE_STEP} more
@@ -358,7 +431,20 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
                 ) : null}
               </CollapsibleContent>
             </Collapsible>
-            <CommitGraph snapshot={snapshot} layout={layout} now={now} focus={focus} onLoadMore={loadMore} loadingMore={loadingMore} />
+            <CommitGraph
+              snapshot={snapshot}
+              layout={layout}
+              now={now}
+              focus={focus}
+              onLoadMore={loadMore}
+              loadingMore={loadingMore}
+              paint={paint}
+              markers={markers}
+              rail={rail}
+              rowIndex={rowIndex}
+              viewport={viewport}
+              onFocus={(hash) => setFocus({ hash, nonce: Date.now() })}
+            />
           </>
         )}
         {detail ? (
@@ -372,6 +458,7 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
             now={now}
             onClose={closeDetail}
             onTarget={setDetail}
+            roleOf={roleOf}
           />
         ) : null}
       </section>

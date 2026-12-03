@@ -5,6 +5,8 @@ import { displayPath } from "../format.ts";
 import { checksStateOf, isMergedBranch } from "../githubModel.ts";
 import { cn } from "../lib/utils.ts";
 import { BranchAnnotationsSlot } from "./BranchAnnotationsSlot.tsx";
+import { RoleBadge } from "./RoleBadge.tsx";
+import { ROLE_META, type RefRole } from "../roles.ts";
 
 /** Local-only and remote-only branches get an icon; the common case (both) stays quiet. */
 function Presence({ branch }: { branch: Branch }) {
@@ -57,7 +59,11 @@ function DefaultCell({ branch, defaultName }: { branch: Branch; defaultName: str
 
 interface Props {
   snapshot: RepoSnapshot;
+  /** Key branches (main, development, staging, production, active releases), pinned on top in role order. */
+  pinned: Branch[];
+  /** Every other branch. */
   branches: Branch[];
+  roleOf: (b: Branch) => RefRole | null;
   colorOf: (hash: string) => string | null;
   onSelect: (branch: Branch) => void;
   selectedKey: string | null;
@@ -68,10 +74,54 @@ interface Props {
  * upstream sync, position against the default branch, agents, and CI/PR.
  * Everything else lives in tooltips and in the detail panel.
  */
-export function BranchList({ snapshot, branches, colorOf, onSelect, selectedKey }: Props) {
+export function BranchList({ snapshot, pinned, branches, roleOf, colorOf, onSelect, selectedKey }: Props) {
   const defaultName = snapshot.defaultBranch?.name ?? null;
   const headName = snapshot.head.detached ? null : snapshot.head.branch;
   const dirtyByPath = new Map(snapshot.worktrees.map((w) => [w.path, w.dirtyCount]));
+  const row = (b: Branch) => {
+    const role = roleOf(b);
+    const color = colorOf(b.tipHash);
+    const wtPath = b.local?.worktreePath ?? null;
+    const dirty = wtPath ? (dirtyByPath.get(wtPath) ?? null) : null;
+    const isHead = !!b.local && b.local.name === headName;
+    // Key branches (except releases) are never dimmed: being level with main is their normal state.
+    const merged = (!role || role === "release") && isMergedBranch(b) && !b.isDefault && ((b.vsDefault?.behind ?? 0) > 0 || b.annotations.github?.pr?.state === "merged");
+    const checks = checksStateOf(b);
+    return (
+      <button
+        type="button"
+        role="listitem"
+        key={b.key}
+        className={cn(
+          "branch-row",
+          role && "is-role role-" + role,
+          selectedKey === b.key && "is-selected",
+          merged && "is-merged",
+          checks === "failing" ? "has-failing" : (b.annotations.github?.checks?.pending ?? 0) > 0 && "has-running",
+        )}
+        onClick={() => onSelect(b)}
+        title={(role ? ROLE_META[role].title + ". " : "") + (color ? "Scroll to the tip of " + b.name : "Tip of " + b.name + " is older than the loaded commits")}
+      >
+        <span className="branch-name" style={{ "--lane": color ?? "var(--muted-foreground)" } as CSSProperties}>
+          <span className="lane-dot" />
+          {role ? <RoleBadge role={role} /> : null}
+          {isHead ? <span className="ref-head">HEAD</span> : null}
+          <span className="branch-name-text">{b.presence === "remote" ? b.remotes[0]!.fullName : b.name}</span>
+          <Presence branch={b} />
+          {wtPath ? (
+            <span className="branch-wt" title={"Checked out in " + displayPath(wtPath) + (dirty ? ", " + dirty + " changed files" : ", clean")}>
+              <FolderGit2 className="size-3.5" />
+              {dirty ? <span className="dirty">{dirty}</span> : null}
+            </span>
+          ) : null}
+        </span>
+        <UpstreamCell branch={b} />
+        <DefaultCell branch={b} defaultName={defaultName} />
+        <BranchAnnotationsSlot branch={b} placement="row" />
+      </button>
+    );
+  };
+
   return (
     <div className="branch-table" role="list">
       <div className="branch-row is-header" aria-hidden="true">
@@ -81,45 +131,18 @@ export function BranchList({ snapshot, branches, colorOf, onSelect, selectedKey 
         <span>Agents</span>
         <span>CI · PR</span>
       </div>
-      {branches.map((b) => {
-        const color = colorOf(b.tipHash);
-        const wtPath = b.local?.worktreePath ?? null;
-        const dirty = wtPath ? (dirtyByPath.get(wtPath) ?? null) : null;
-        const isHead = !!b.local && b.local.name === headName;
-        const merged = isMergedBranch(b) && !b.isDefault && ((b.vsDefault?.behind ?? 0) > 0 || b.annotations.github?.pr?.state === "merged");
-        const checks = checksStateOf(b);
-        return (
-          <button
-            type="button"
-            role="listitem"
-            key={b.key}
-            className={cn(
-              "branch-row",
-              selectedKey === b.key && "is-selected",
-              merged && "is-merged",
-              checks === "failing" ? "has-failing" : (b.annotations.github?.checks?.pending ?? 0) > 0 && "has-running",
-            )}
-            onClick={() => onSelect(b)}
-            title={color ? "Scroll to the tip of " + b.name : "Tip of " + b.name + " is older than the loaded commits"}
-          >
-            <span className="branch-name" style={{ "--lane": color ?? "var(--muted-foreground)" } as CSSProperties}>
-              <span className="lane-dot" />
-              {isHead ? <span className="ref-head">HEAD</span> : null}
-              <span className="branch-name-text">{b.presence === "remote" ? b.remotes[0]!.fullName : b.name}</span>
-              <Presence branch={b} />
-              {wtPath ? (
-                <span className="branch-wt" title={"Checked out in " + displayPath(wtPath) + (dirty ? ", " + dirty + " changed files" : ", clean")}>
-                  <FolderGit2 className="size-3.5" />
-                  {dirty ? <span className="dirty">{dirty}</span> : null}
-                </span>
-              ) : null}
-            </span>
-            <UpstreamCell branch={b} />
-            <DefaultCell branch={b} defaultName={defaultName} />
-            <BranchAnnotationsSlot branch={b} placement="row" />
-          </button>
-        );
-      })}
+      {pinned.length ? (
+        <div className="branch-group" aria-hidden="true">
+          Key branches
+        </div>
+      ) : null}
+      {pinned.map((b) => row(b))}
+      {pinned.length && branches.length ? (
+        <div className="branch-group" aria-hidden="true">
+          Other branches
+        </div>
+      ) : null}
+      {branches.map((b) => row(b))}
     </div>
   );
 }

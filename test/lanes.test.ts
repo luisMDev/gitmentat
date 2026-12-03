@@ -109,3 +109,23 @@ describe("computeGraph", () => {
     expect(g.rows[0]!.color).toBe(g.rows[2]!.color);
   });
 });
+
+describe("computeGraph lane priority", () => {
+  // dev forked from main's m1: d1 -> m1 ; main: m2 -> m1 -> m0.
+  const commits = [c("d1", "m1"), c("m2", "m1"), c("m1", "m0"), c("m0")];
+
+  test("without priority the leftmost lane keeps its color at a convergence", () => {
+    const g = computeGraph(commits);
+    expect(g.rows[2]!.color).toBe(g.rows[0]!.color);
+  });
+
+  test("a ranked lane keeps its color below the convergence; layout is unchanged", () => {
+    const plain = computeGraph(commits);
+    const g = computeGraph(commits, { tipRank: new Map([["m2", 0], ["d1", 1]]) });
+    expect(g.rows.map((r) => r.col)).toEqual(plain.rows.map((r) => r.col));
+    expect(g.rows[2]!.color).toBe(g.rows[1]!.color);
+    expect(g.rows[3]!.color).toBe(g.rows[1]!.color);
+    expect(g.rows[0]!.color).not.toBe(g.rows[1]!.color);
+    assertContinuity(g);
+  });
+});

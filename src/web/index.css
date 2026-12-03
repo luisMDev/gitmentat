@@ -77,6 +77,16 @@
   --lane-7: oklch(0.65 0.12 100);
   --graph-bg: oklch(0.985 0.004 255);
 
+  /* Key ref roles (main, development, staging, production, release).
+     Solid fills carry white ink in light mode (contrast >= 5:1); the
+     role is also shown by an icon and a short label, never by color alone. */
+  --role-main: oklch(0.5 0.2 268);
+  --role-development: oklch(0.5 0.1 195);
+  --role-staging: oklch(0.53 0.15 50);
+  --role-production: oklch(0.5 0.2 330);
+  --role-release: oklch(0.5 0.13 150);
+  --role-ink: oklch(0.99 0 0);
+
   --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
@@ -139,6 +149,13 @@
   --lane-7: oklch(0.8 0.11 100);
   --graph-bg: oklch(0.21 0.02 262);
 
+  --role-main: oklch(0.78 0.13 268);
+  --role-development: oklch(0.8 0.11 195);
+  --role-staging: oklch(0.8 0.13 60);
+  --role-production: oklch(0.78 0.15 330);
+  --role-release: oklch(0.8 0.15 150);
+  --role-ink: oklch(0.2 0.03 262);
+
   color-scheme: dark;
 }
 
@@ -169,6 +186,11 @@
   --color-info: var(--info);
   --color-agent-work: var(--agent-work);
   --color-agent-wait: var(--agent-wait);
+  --color-role-main: var(--role-main);
+  --color-role-development: var(--role-development);
+  --color-role-staging: var(--role-staging);
+  --color-role-production: var(--role-production);
+  --color-role-release: var(--role-release);
   --color-glass: var(--glass);
   --color-glass-strong: var(--glass-strong);
   --color-hover: var(--hover);

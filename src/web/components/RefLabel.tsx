@@ -6,6 +6,9 @@ import { BranchAnnotationsSlot } from "./BranchAnnotationsSlot.tsx";
 import { Icon } from "./Icon.tsx";
 import { AgentBadges } from "./AgentBadges.tsx";
 import { useGithubPane } from "../githubContext.ts";
+import { ROLE_META } from "../roles.ts";
+import { cn } from "../lib/utils.ts";
+import { RoleBadge } from "./RoleBadge.tsx";
 
 function SyncCounts({ ahead, behind }: { ahead: number | null; behind: number | null }) {
   if (!ahead && !behind) return null;
@@ -32,6 +35,14 @@ export function RefLabel({ label, color }: { label: CommitLabel; color: string }
   }
 
   if (label.kind === "tag") {
+    if (label.role) {
+      return (
+        <span className={cn("ref ref-tag ref-role", "role-" + label.role)} title={"Version tag " + label.name}>
+          <RoleBadge role={label.role} iconOnly />
+          <span className="ref-name">{label.name}</span>
+        </span>
+      );
+    }
     return (
       <span className="ref ref-tag" title={"Tag " + label.name}>
         <Icon name="tag" size={10} />
@@ -42,13 +53,14 @@ export function RefLabel({ label, color }: { label: CommitLabel; color: string }
 
   if (label.kind === "remote") {
     const b = label.branch;
-    const merged = b.mergedIntoDefault && !b.isDefault && b.presence === "remote";
+    const merged = (!label.role || label.role === "release") && b.mergedIntoDefault && !b.isDefault && b.presence === "remote";
     return (
       <span
-        className={"ref ref-remote" + (merged ? " is-merged" : "")}
+        className={cn("ref ref-remote", merged && "is-merged", label.role && "ref-role role-" + label.role)}
         style={style}
-        title={label.remote.fullName + (b.local ? " (local " + b.name + " is elsewhere)" : " (remote only)")}
+        title={(label.role ? ROLE_META[label.role].title + ": " : "") + label.remote.fullName + (b.local ? " (local " + b.name + " is elsewhere)" : " (remote only)")}
       >
+        {label.role ? <RoleBadge role={label.role} /> : null}
         <Icon name="cloud" size={11} />
         <span className="ref-name">{label.remote.fullName}</span>
         {merged ? <Icon name="check" size={10} title="Merged into the default branch" /> : null}
@@ -57,25 +69,26 @@ export function RefLabel({ label, color }: { label: CommitLabel; color: string }
     );
   }
 
-  const { branch, syncedRemotes, isHead, worktree } = label;
+  const { branch, syncedRemotes, isHead, worktree, role } = label;
   const local = branch.local!;
+  // Key branches (except releases) are never dimmed: being level with main is their normal state.
   const merged =
+    (!role || role === "release") &&
     !branch.isDefault &&
     ((branch.mergedIntoDefault && (branch.vsDefault?.behind ?? 0) > 0) || branch.annotations.github?.pr?.state === "merged");
-  const titleParts = [branch.name];
+  const titleParts = [(role ? ROLE_META[role].title + ": " : "") + branch.name];
   if (syncedRemotes.length) titleParts.push("in sync with " + syncedRemotes.map((r) => r.fullName).join(", "));
   else if (branch.remotes.length === 0) titleParts.push("local only");
   if (worktree) titleParts.push("checked out in " + displayPath(worktree.path));
   if (merged) titleParts.push("merged into " + "the default branch");
   return (
     <span
-      className={
-        "ref ref-branch" + (isHead ? " is-head" : "") + (merged ? " is-merged" : "") + (worktree ? " in-worktree" : "")
-      }
+      className={cn("ref ref-branch", isHead && "is-head", merged && "is-merged", worktree && "in-worktree", role && "ref-role role-" + role)}
       style={style}
       title={titleParts.join(", ")}
     >
       {isHead ? <span className="ref-head">HEAD</span> : null}
+      {role ? <RoleBadge role={role} /> : null}
       {worktree ? <Icon name="worktree" size={11} /> : null}
       <span className="ref-name">{branch.name}</span>
       <SyncCounts ahead={local.ahead} behind={local.behind} />

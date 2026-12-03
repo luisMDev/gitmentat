@@ -14,6 +14,13 @@
 //      parent, or to a newly allocated lane with a new color.
 // Columns are never compacted, so a branch keeps its column for its whole
 // length; freed columns are reused from the left.
+//
+// Optional lane priority: a tip listed in `tipRank` gives its lane that rank
+// (lower is stronger). Where several lanes converge into one commit, the
+// commit still takes the leftmost column (layout is unchanged) but keeps the
+// color and rank of the strongest lane, so a key branch such as main keeps
+// its color down its history instead of taking the color of whatever branch
+// forked from it last.
 
 export interface GraphCommit {
   hash: string;
@@ -46,16 +53,22 @@ export interface GraphLayout {
 interface Lane {
   hash: string;
   color: number;
+  rank: number;
 }
 
-export function computeGraph(commits: readonly GraphCommit[]): GraphLayout {
+export interface GraphOptions {
+  /** Lane priority by tip hash (lower wins), e.g. key branches in role order. */
+  tipRank?: ReadonlyMap<string, number>;
+}
+
+export function computeGraph(commits: readonly GraphCommit[], opts: GraphOptions = {}): GraphLayout {
   const lanes: (Lane | null)[] = [];
   const rows: GraphRow[] = [];
   let nextColor = 0;
   let width = 0;
 
-  const allocate = (hash: string): number => {
-    const lane: Lane = { hash, color: nextColor++ };
+  const allocate = (hash: string, rank = Infinity): number => {
+    const lane: Lane = { hash, color: nextColor++, rank };
     const free = lanes.indexOf(null);
     if (free >= 0) {
       lanes[free] = lane;
@@ -78,12 +91,16 @@ export function computeGraph(commits: readonly GraphCommit[]): GraphLayout {
       top.push({ from: i, to: l.hash === commit.hash ? col : i, color: l.color });
     });
 
-    if (col < 0) col = allocate(commit.hash);
-    const color = lanes[col]!.color;
-    for (const i of waiting.slice(1)) lanes[i] = null;
+    if (col < 0) col = allocate(commit.hash, opts.tipRank?.get(commit.hash));
+    let strongest = lanes[col]!;
+    for (const i of waiting.slice(1)) {
+      if (lanes[i]!.rank < strongest.rank) strongest = lanes[i]!;
+      lanes[i] = null;
+    }
+    const { color, rank } = strongest;
 
     const [first, ...rest] = commit.parents;
-    lanes[col] = first !== undefined ? { hash: first, color } : null;
+    lanes[col] = first !== undefined ? { hash: first, color, rank } : null;
 
     const mergeEdges: Segment[] = [];
     const newLanes = new Set<number>();

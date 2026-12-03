@@ -11,6 +11,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs.tsx";
 import { ExternalLink } from "./ExternalLink.tsx";
 import { AgentList, RepoAgentsDetail } from "./AgentsDetail.tsx";
 import type { RepoSnapshot } from "../../shared/types.ts";
+import type { RefRole } from "../roles.ts";
+import { RoleBadge } from "./RoleBadge.tsx";
 
 const BUCKET_LABEL: Record<CheckItem["bucket"], string> = {
   fail: "failed",
@@ -277,13 +279,14 @@ interface Props {
   now: number;
   onClose: () => void;
   onTarget: (target: GithubDetailTarget) => void;
+  roleOf: (b: Branch) => RefRole | null;
 }
 
 /**
  * Side panel inside a pane: one branch's agents and GitHub state, the open PRs
  * with no branch here, or every agent of the repo. Updates live with the snapshot.
  */
-export function GithubDetail({ repoId, target, branches, status, repoUrl, snapshot, now, onClose, onTarget }: Props) {
+export function GithubDetail({ repoId, target, branches, status, repoUrl, snapshot, now, onClose, onTarget, roleOf }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -301,6 +304,7 @@ export function GithubDetail({ repoId, target, branches, status, repoUrl, snapsh
   return (
     <aside className="gh-detail glass-float" aria-label="Details">
       <header className="gh-detail-head">
+        {branch && roleOf(branch) ? <RoleBadge role={roleOf(branch)!} /> : null}
         <h3 title={title}>{title}</h3>
         <Button variant="ghost" size="icon-sm" onClick={onClose} title="Close (Esc)" aria-label="Close details">
           <X />

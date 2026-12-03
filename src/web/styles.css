@@ -428,14 +428,21 @@
 
 /* Commit graph ------------------------------------------------------------------ */
 
-.graph-scroller {
+.graph-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
   flex: 1 1 auto;
   min-height: 0;
   margin-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.graph-scroller {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
   position: relative;
-  border-top: 1px solid var(--border);
 }
 
 .graph-canvas {
@@ -452,7 +459,7 @@
   grid-template-columns: var(--graph-w) minmax(0, 1fr) 110px 36px 60px;
   align-items: center;
   column-gap: 10px;
-  padding-right: 14px;
+  padding-right: 30px;
   font-size: 12.5px;
   contain: layout style;
 }
@@ -492,6 +499,20 @@
 .graph-cell .dot-head {
   fill: var(--head);
   stroke-width: 2.5;
+}
+/* Key branch lanes are drawn thicker, so they read as the trunk lines even
+   where their color is close to a regular lane's. */
+.graph-cell path.is-role {
+  stroke-width: 3;
+}
+.graph-cell .dot-role {
+  stroke: var(--graph-bg);
+  stroke-width: 2;
+}
+.graph-cell .dot-head-ring {
+  fill: none;
+  stroke: var(--head);
+  stroke-width: 2;
 }
 
 .commit-main {
@@ -1182,4 +1203,214 @@
 .gh-checks-list > li,
 [data-slot="tabs-content"] {
   min-width: 0;
+}
+
+
+/* Key ref roles ------------------------------------------------------------------
+   One identity per role (main, development, staging, production, release):
+   the role color, an icon and a short label. `.role-<name>` sets --role for
+   everything inside; RoleBadge is the solid chip. */
+
+.role-main {
+  --role: var(--role-main);
+}
+.role-development {
+  --role: var(--role-development);
+}
+.role-staging {
+  --role: var(--role-staging);
+}
+.role-production {
+  --role: var(--role-production);
+}
+.role-release {
+  --role: var(--role-release);
+}
+
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: 0 0 auto;
+  height: 16px;
+  padding: 0 5px 0 4px;
+  border-radius: 5px;
+  background: var(--role);
+  color: var(--role-ink);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1;
+}
+.role-badge svg {
+  width: 10px;
+  height: 10px;
+}
+.role-badge.is-icon {
+  width: 16px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* Branch list: pinned key branches, then the rest. */
+.branch-group {
+  padding: 8px 10px 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+.branch-group + .branch-row {
+  margin-top: 2px;
+}
+.branch-row.is-role .branch-name-text {
+  font-weight: 650;
+}
+.branch-row.is-role .lane-dot {
+  border-radius: 3px;
+}
+
+/* Graph labels of key refs: role-tinted pill with the role badge on its left
+   edge (like the HEAD segment). */
+.ref.ref-role {
+  background: color-mix(in oklch, var(--role) 16%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--role) 70%, transparent);
+  color: var(--foreground);
+  font-weight: 600;
+  padding-left: 2px;
+}
+.ref.ref-role.is-head {
+  box-shadow: inset 0 0 0 1.5px var(--head);
+  padding-left: 0;
+}
+.ref.ref-role.is-head .role-badge {
+  margin-left: 2px;
+}
+.ref.ref-remote.ref-role {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--role) 55%, transparent);
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+.ref.ref-role .role-badge {
+  height: 16px;
+}
+
+/* Key refs strip: always visible under the pane header. */
+.keyrefs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 -2px;
+}
+.keyref {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  max-width: 100%;
+  padding: 0 6px 0 4px;
+  border-radius: 9px;
+  background: color-mix(in oklch, var(--role) 9%, var(--glass-subtle));
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--role) 38%, transparent);
+  font-size: 12px;
+  white-space: nowrap;
+  transition: background-color 120ms, box-shadow 120ms;
+}
+.keyref:hover {
+  background: color-mix(in oklch, var(--role) 18%, var(--glass-subtle));
+}
+.keyref:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.keyref.is-visible {
+  box-shadow: inset 0 0 0 1.5px var(--role);
+}
+.keyref .role-badge {
+  height: 18px;
+}
+.keyref-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+.keyref-more {
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+.keyref-vs {
+  font-variant-numeric: tabular-nums;
+  color: var(--foreground);
+}
+.keyref-vs.is-quiet {
+  color: var(--muted-foreground);
+}
+.keyref-ci {
+  display: inline-grid;
+  place-items: center;
+}
+.keyref-ci svg {
+  width: 12px;
+  height: 12px;
+}
+.keyref-ci.is-failing {
+  color: var(--danger);
+}
+.keyref-ci.is-passing {
+  color: var(--ok);
+}
+.keyref-where {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  color: var(--muted-foreground);
+}
+.keyref-where svg {
+  width: 13px;
+  height: 13px;
+}
+.keyref.is-above .keyref-where,
+.keyref.is-below .keyref-where {
+  color: var(--role);
+}
+.keyref-here {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--role);
+}
+
+/* Landmark rail: ticks along the graph's right edge at each key ref's
+   position in the loaded history, so they stay findable in a long scroll. */
+.graph-rail {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  right: 14px;
+  width: 10px;
+  pointer-events: none;
+}
+.rail-mark {
+  position: absolute;
+  left: 2px;
+  width: 6px;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 2px;
+  opacity: 0.55;
+  pointer-events: auto;
+}
+.rail-mark.is-strong {
+  left: 0;
+  width: 10px;
+  height: 4px;
+  margin-top: -2px;
+  opacity: 1;
+  box-shadow: 0 0 0 1.5px var(--graph-bg);
+}
+.rail-mark:hover {
+  transform: scaleX(1.4);
 }

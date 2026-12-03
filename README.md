@@ -91,6 +91,29 @@ they are http(s) (`src/web/urls.ts`, `ExternalLink`).
 `fetchIntervalSec: 0` turns automatic fetching off. Which repos are hidden in
 the UI is browser view state (localStorage), not config.
 
+## Key branches and versions
+
+Branches and tags with a well-known role are landmarks and stay visible all
+the time. The rules live in one pure function, `src/web/roles.ts` (tested in
+`test/roles.test.ts`); names match exactly and case-insensitively, and local
+and remote forms (`main`, `origin/main`) share the role:
+
+| Role | Label | Names |
+| --- | --- | --- |
+| main | MAIN | `main`, `master`, `trunk`, `mainline`, and the repo's default branch whatever its name |
+| development | DEV | `dev`, `develop`, `development`, `devel` |
+| staging | STAGE | `stage`, `staging`, `preprod`, `pre-prod`, `preproduction`, `pre-production`, `pre`, `uat`, `qa` |
+| production | PROD | `prod`, `production`, `live` |
+| release | REL | `release/*`, `releases/*`, `release-*`, `hotfix/*`, `hotfixes/*`, `hotfix-*`, version-line branches (`1.x`, `v2.3`), and version tags (`v1.2.3`, `1.2`, `v2.0.0-rc.1`, `pkg@1.2.3`) |
+
+Each role has one identity (color token `--role-<role>`, icon and label) used
+in the key refs strip under the pane header, the pinned "Key branches" group
+of the branch list, the graph labels, the graph lanes and commit markers, and
+the detail panel. The strip shows where each key branch and the latest version
+tag are (distance from main, CI state, above / in / below the current view);
+clicking one scrolls the graph to it. A rail on the graph's right edge marks
+their position in the loaded history.
+
 ## How it works
 
 ```

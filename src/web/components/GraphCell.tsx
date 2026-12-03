@@ -1,5 +1,6 @@
-import type { GraphRow } from "../graph/lanes.ts";
-import { laneColor } from "../graph/colors.ts";
+import type { GraphRow, Segment } from "../graph/lanes.ts";
+import { roleColor, type LanePaint } from "../graph/roleLanes.ts";
+import type { RefRole } from "../roles.ts";
 
 export const ROW_HEIGHT = 28;
 export const LANE_WIDTH = 16;
@@ -21,25 +22,51 @@ export function graphWidth(columns: number): number {
   return PAD * 2 + Math.max(1, columns) * LANE_WIDTH;
 }
 
-export function GraphCell({ row, columns, isHead }: { row: GraphRow; columns: number; isHead: boolean }) {
+/**
+ * Special commit markers: the tip of a key branch (a rounded square in the
+ * role color) and a version tag (a diamond in the release color).
+ */
+export type CommitMarker = { kind: "role"; role: RefRole } | { kind: "version" } | null;
+
+export function GraphCell({
+  row,
+  columns,
+  isHead,
+  paint,
+  marker,
+}: {
+  row: GraphRow;
+  columns: number;
+  isHead: boolean;
+  paint: LanePaint;
+  marker: CommitMarker;
+}) {
   const w = graphWidth(columns);
   const mid = ROW_HEIGHT / 2;
-  const color = laneColor(row.color);
+  const color = paint.color(row.color);
+  const cx = x(row.col);
+  const line = (key: string, s: Segment, y1: number, y2: number) => (
+    <path key={key} d={path(s.from, s.to, y1, y2)} className={paint.role(s.color) ? "is-role" : undefined} style={{ stroke: paint.color(s.color) }} />
+  );
+  let dot;
+  if (marker?.kind === "role") {
+    dot = <rect x={cx - 5.5} y={mid - 5.5} width={11} height={11} rx={3} className="dot-role" style={{ fill: roleColor(marker.role) }} />;
+  } else if (marker?.kind === "version") {
+    dot = <rect x={cx - 4.5} y={mid - 4.5} width={9} height={9} rx={1.5} transform={"rotate(45 " + cx + " " + mid + ")"} className="dot-role" style={{ fill: roleColor("release") }} />;
+  } else if (isHead) {
+    dot = <circle cx={cx} cy={mid} r={5} className="dot-head" style={{ stroke: color }} />;
+  } else if (row.isMerge) {
+    dot = <circle cx={cx} cy={mid} r={3.2} className="dot-merge" style={{ stroke: color }} />;
+  } else {
+    dot = <circle cx={cx} cy={mid} r={4} className="dot" style={{ fill: color }} />;
+  }
   return (
     <svg className="graph-cell" width={w} height={ROW_HEIGHT} aria-hidden="true">
-      {row.top.map((s, i) => (
-        <path key={"t" + i} d={path(s.from, s.to, 0, mid)} style={{ stroke: laneColor(s.color) }} />
-      ))}
-      {row.bottom.map((s, i) => (
-        <path key={"b" + i} d={path(s.from, s.to, mid, ROW_HEIGHT)} style={{ stroke: laneColor(s.color) }} />
-      ))}
-      {isHead ? (
-        <circle cx={x(row.col)} cy={mid} r={5} className="dot-head" style={{ stroke: color }} />
-      ) : row.isMerge ? (
-        <circle cx={x(row.col)} cy={mid} r={3.2} className="dot-merge" style={{ stroke: color }} />
-      ) : (
-        <circle cx={x(row.col)} cy={mid} r={4} className="dot" style={{ fill: color }} />
-      )}
+      {row.top.map((s, i) => line("t" + i, s, 0, mid))}
+      {row.bottom.map((s, i) => line("b" + i, s, mid, ROW_HEIGHT))}
+      {dot}
+      {/* HEAD on a marked commit: keep the marker, ring it in the HEAD color. */}
+      {isHead && marker ? <circle cx={cx} cy={mid} r={8.5} className="dot-head-ring" /> : null}
     </svg>
   );
 }
