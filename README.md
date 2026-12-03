@@ -1,0 +1,318 @@
+# git-agent-tree
+
+A local, single-user developer tool: a live view of one or several git
+repositories side by side, in the style of the VS Code "Git Graph" extension.
+Later phases add the GitHub state of each branch (PRs, checks, reviews) and the
+coding agents working on it.
+
+Phase 1: a Bun server that watches the repos and pushes snapshots over
+WebSocket, and a React UI that draws one commit graph per repo.
+
+Phase 2: the GitHub layer. For repos whose `origin` is on GitHub, every branch
+shows its pull request (number, state, review decision, comments, unresolved
+threads, conflicts) and its checks; failing and running checks stand out in
+the branch list, the graph labels and the pane header.
+
+Phase 3: the agents layer. Every branch shows the coding agents working on
+it (Claude Code, Codex, agents hosted in Orca, other agent CLIs), whether they
+are local or remote, and what they are doing: working, waiting for you, done
+or idle. A pane header counts them; the branch list can filter to branches
+with agents or with an agent waiting for you.
+
+Phase 4: a desktop app (Tauri v2) that starts the same server as a sidecar
+and shows the same UI in a native window. See [Desktop app](#desktop-app).
+
+## Requirements
+
+- bun 1.3+
+- git 2.41+ (uses `for-each-ref --format=%(ahead-behind:...)`)
+- For GitHub data: the GitHub CLI logged in (`gh auth login`). The server reads
+  the token with `gh auth token`; it is never logged or sent to the browser.
+
+## Run
+
+```sh
+bun install
+bun run dev          # Bun server on :4317 + Vite on :5317
+```
+
+Open http://localhost:5317 and add a repository by its absolute path.
+
+Other scripts:
+
+| Script | What it does |
+| --- | --- |
+| `bun run dev` | Server (with `--watch`) and Vite dev server together. Ctrl+C stops both. |
+| `bun run build` | Builds the UI into `dist/`. |
+| `bun run start` | Runs the server only; it also serves `dist/` at http://127.0.0.1:4317. |
+| `bun test` | Unit tests (lane algorithm, git parsing, snapshot against a temp repo). |
+| `bun run typecheck` | Type checks the frontend and the server separately. |
+| `bun run desktop:dev` | Desktop app in development (see [Desktop app](#desktop-app)). |
+| `bun run desktop:build` | Builds the desktop app and its Linux packages. |
+| `bun run build:sidecar` | Compiles the server into one executable for the desktop app. |
+
+### Environment variables
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `GAT_PORT` | `4317` | Server port. Vite proxies `/api` and `/ws` to it. |
+| `GAT_HOST` | `127.0.0.1` | Server bind address. |
+| `GAT_WEB_PORT` | `5317` | Vite dev server port. |
+| `GIT_AGENT_TREE_CONFIG` | `~/.config/git-agent-tree/config.json` | Config file path. |
+| `GAT_ALLOWED_ORIGINS` | | Extra browser origins allowed to call the server (comma separated). |
+| `GAT_ALLOWED_HOSTS` | | Extra Host names accepted besides localhost, 127.0.0.1, [::1] and tauri.localhost (DNS rebinding guard). |
+| `GAT_EXIT_ON_STDIN_EOF` | | `1`: exit when stdin closes (set by the desktop app, so the server never outlives it). |
+| `VITE_SERVER_URL` | page origin | Server URL baked into a UI build. |
+| `GAT_GITHUB_TOKEN` | | GitHub token to use instead of `gh auth token` (mostly for testing). |
+| `GAT_AGENTS` | | `0` turns the agents layer off. |
+| `GAT_AGENTS_POLL_MS` | `3000` | Agents poll interval (min 1000). |
+| `ORCA_CLI_COMMAND` | | Orca CLI path; else `orca` / `orca-ide` on PATH, else `~/.orca/cli/bin/orca`. |
+| `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | `~/.claude`, `~/.codex` | Where the agents' session files are read. |
+
+The UI also accepts `?server=http://127.0.0.1:4317` in its URL to talk to a
+server on another origin. Only loopback http(s) origins are accepted
+(`localhost`, `127.0.0.1`, `[::1]`, any port); anything else is ignored, so
+a crafted link cannot make the UI show another machine's data. Links that come
+from the server (PRs, checks, repos, commits) are rendered as links only when
+they are http(s) (`src/web/urls.ts`, `ExternalLink`).
+
+## Config
+
+`~/.config/git-agent-tree/config.json`, written by the UI:
+
+```json
+{
+  "version": 1,
+  "repos": [{ "path": "/home/me/Projects/some-repo" }],
+  "settings": { "fetchIntervalSec": 60, "commitLimit": 400 }
+}
+```
+
+`fetchIntervalSec: 0` turns automatic fetching off. Which repos are hidden in
+the UI is browser view state (localStorage), not config.
+
+## How it works
+
+```
+src/shared/types.ts        Types shared by server and UI (snapshot, branch, WS messages)
+src/server/index.ts        Bun.serve: HTTP API, WebSocket, static dist/
+src/server/hub.ts          Config + one watcher per repo + connected clients
+src/server/watcher.ts      Keeps one repo fresh: fs.watch, fingerprint poll, periodic fetch
+src/server/git/            All git access: exec wrapper, parsers, snapshot builder, repo root
+src/server/annotations.ts  Seam where phases 2 and 3 attach per-branch data
+src/server/github/         GitHub layer: query, client (token + errors), mapping, poll schedule, poller
+src/server/agents/         Agents layer: one adapter per source, merge, cwd placement, remote inference
+src/web/graph/lanes.ts     Lane assignment for the commit graph
+src/web/components/        React UI
+```
+
+- **Snapshot**: commits (`git log --date-order` over all local and remote
+  branches, tags and every worktree HEAD, newest N), refs grouped into logical
+  branches (local + its upstream, or remote only), worktrees with dirty file
+  counts, HEAD, default branch (`origin/HEAD`, else main/master), the GitHub
+  owner/name of `origin`, and per branch ahead/behind against the default
+  branch. "Merged" means no commits ahead of the default branch; squash merges
+  are not detected from git alone (phase 2 gets that from GitHub).
+- **Live updates**: `fs.watch` (recursive) on the shared git dir, debounced
+  300 ms, plus a fingerprint poll every 2 s (refs, worktree list, `git status`
+  of each worktree) as a fallback. A snapshot is only pushed when its content
+  changed. All git calls run with `GIT_OPTIONAL_LOCKS=0` so they never take
+  the index lock from other tools working in the same repo.
+- **Fetch**: `git fetch --all --prune` every `fetchIntervalSec` and on demand
+  (the download button in a pane). The pane header shows when it last ran and
+  whether it failed (hover for the git error).
+
+### HTTP API
+
+| Method | Path | Body |
+| --- | --- | --- |
+| GET | `/api/repos` | |
+| POST | `/api/repos` | `{ "path": "/abs/path" }`; resolves to the main worktree's top level, 400 if not a repo |
+| DELETE | `/api/repos/:id` | |
+| GET | `/api/repos/:id/snapshot` | |
+| POST | `/api/repos/:id/fetch` | |
+| PUT | `/api/repos/:id/limit` | `{ "limit": 800 }` commits to load |
+| POST | `/api/repos/:id/github` | Poll GitHub for this repo now |
+| GET | `/api/repos/:id/github/checks/:sha` | Every check of one commit (the detail panel uses it when the polled list was cut short) |
+| GET/PUT | `/api/settings` | `{ "fetchIntervalSec": 60, "commitLimit": 400 }` |
+
+WebSocket `/ws` pushes `repos`, `snapshot`, `sync` and `github` messages (see
+`ServerMessage` in `src/shared/types.ts`).
+
+### GitHub layer
+
+- **One GraphQL query per repo per poll** (`src/server/github/query.ts`): open
+  PRs with full detail (reviews, review threads, mergeable state, check list of
+  the head commit), recently merged/closed PRs with light detail, the default
+  branch with its check list, the newest branch tips with check counts, and
+  `rateLimit`. It costs 1 to 2 points. Exact check counts come from the
+  rollup's counts by state, so they stay right when the list is cut short. On
+  very busy repos GitHub can time out (502/504); the poller then retries with
+  smaller page sizes (`SIZE_LEVELS`).
+- **Polling** (`schedule.ts`): every 30 s, every 10 s while a check is running
+  (or a recently updated PR's mergeability is being computed), slower when the
+  hourly budget minus a 20% reserve would not last until the reset, and 2 s
+  after a local push/fetch moves a ref of the GitHub remote. Errors back off
+  exponentially; a rate limit waits for the reset. A new snapshot is pushed
+  only when the GitHub data changed; the small `github` status message (errors,
+  staleness, rate limit, next poll) is pushed after every poll.
+- **Matching** (`mapping.ts`): same-repo PRs match a branch by head branch name
+  (the name on the GitHub remote). Fork PRs match only when a branch tip is the
+  PR head commit or the local branch tracks `<fork remote>/<head>` (what
+  `gh pr checkout` does), and never the default branch. Open PRs win; a
+  merged/closed PR represents a branch only while the branch has not moved on
+  (a tip is the PR head, it is fully merged, or its upstream is gone after the
+  merge). Squash-merged branches count as merged for "hide merged". Checks come
+  from the open PR's head, else the branch tip on GitHub, else the closed PR.
+- **Errors** (no token, 401, repo not found, rate limited, network) show in the
+  pane's GitHub line; the last good data stays on screen, dimmed as stale.
+
+### Agents layer
+
+All agent formats are undocumented, so each source has its own small adapter
+that parses defensively and returns nothing (rather than failing) when its
+files or CLI are missing:
+
+| Adapter | Source | Liveness | State |
+| --- | --- | --- | --- |
+| `claude.ts` | `~/.claude/sessions/<pid>.json` | pid alive and `procStart` equals the start time in `/proc/<pid>/stat` (pid reuse) | `busy` working, `waiting` waiting (with `waitingFor`), `idle`/`shell`/missing idle |
+| `codex.ts` | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | a running `codex` process; its session is the newest rollout (last 3 days) whose `session_meta.cwd` is the process cwd | last lifecycle event in the file's tail: `task_started` working, `task_complete` done, `*approval_request` waiting, `turn_aborted` idle |
+| `orca.ts` | `orca worktree ps --json` | rows with a live terminal (`hasLivePty`) or a hosted structured session | Orca's `state` (working, done, idle; anything about permission/input reads as waiting), title, last message |
+| `processes.ts` | `/proc/*/cmdline` | binary name in `PROCESS_AGENTS` (opencode, gemini, aider, cursor-agent, amp...) | guessed from CPU use between two polls |
+
+- **Merge** (`merge.ts`): Orca sets `ORCA_PANE_KEY` / `ORCA_AGENT_SESSION_ID`
+  in what it launches, so a Claude/Codex process is linked to its Orca row by
+  reading those two variables from `/proc/<pid>/environ`. A process started by
+  another agent inherits them, so only the outermost agent of a process tree
+  keeps the link. Without a link, a lone agent of the same kind in the same
+  worktree is matched. The merged agent takes Orca's title, last message and
+  state, the process's pid and cwd, and is marked "in Orca". The agent's own
+  file saying "waiting" wins (Orca reports the blocking tool call as
+  working); otherwise Orca wins unless the native file changed after Orca was
+  last read.
+- **Placement** (`placement.ts`): the longest worktree path of any tracked repo
+  that contains the agent's cwd gives the repo and branch. Agents outside
+  every tracked repo are ignored; a worktree on a detached HEAD keeps its
+  agents in `snapshot.agents.unattached` (shown on the graph's detached HEAD
+  label and in the pane's agent list).
+- **Remote agents** (`remote.ts`, labelled inferred): a PR by a known agent
+  login (`AGENT_LOGINS`) or by any bot not in `NON_AGENT_BOTS`, or a remote
+  branch named with an agent prefix (`AGENT_BRANCH_PREFIXES`, ignored when a
+  local agent is on the branch). Working only while the PR is open and it has
+  a commit in the last hour or running checks; done when the PR is merged or
+  closed; idle otherwise. Only working remote agents are counted in the header.
+- **Refresh**: local sources every 3 s and within ~250 ms of a change in
+  `~/.claude/sessions` (fs.watch); Orca every 3 s. A repo is republished only
+  when the agents it shows changed (`updatedAt` alone does not count), and
+  again when an inferred remote agent's "recent commit" window runs out.
+- **UI**: each agent is a two-letter token (CL Claude, CX Codex, OC opencode,
+  GE Gemini, AI Aider, CU Cursor, AM Amp, CP Copilot, DV Devin, AG other).
+  Color and motion carry the state: working breathes in cyan, waiting for you
+  is solid magenta with "!", done is green, idle grey. Remote tokens have a
+  dashed outline. Tokens are sorted most urgent first, so a waiting agent is
+  never hidden behind "+N". Click a token for the detail panel.
+
+### Lane algorithm
+
+`src/web/graph/lanes.ts`. Each column waits for one commit hash. A commit takes
+the leftmost column waiting for it (or a free one if it is a branch tip); other
+columns waiting for it converge into it; its column then waits for its first
+parent and keeps its color; extra parents of a merge go to a column already
+waiting for them or to a new column with a new color. Columns are not
+compacted, so a branch keeps its column; freed columns are reused from the left.
+Each row gets the segments for its top half and bottom half, drawn as SVG.
+
+## Extending (phases 2 and 3)
+
+- **Data**: `Branch.annotations` in `src/shared/types.ts` has `github`
+  (filled by phase 2, see `BranchGithub`) and an `agents` placeholder. The PR
+  author login and bot flag (`annotations.github.pr.author`) are there for
+  inferring remote agents. A layer registers a `BranchAnnotator`
+  (`src/server/annotations.ts`) that copies its cached data into each branch,
+  and calls `hub.republish(repoId)` when that data changes. Annotators can also
+  implement `snapshotChanged`, `repoRemoved` and `initialMessages`; register
+  them in `src/server/index.ts` before the hub starts (as the GitHub layer does).
+- **UI**: `src/web/components/BranchAnnotationsSlot.tsx` is rendered inside
+  every branch ref label (`placement="label"`) and every branch list row
+  (`placement="row"`). It renders the GitHub badge today; agent badges go next
+  to it.
+- **Desktop (phase 4)**: see [Desktop app](#desktop-app). The UI still only
+  uses HTTP and WebSocket; nothing in `src/web` depends on Tauri.
+
+## Desktop app
+
+A Tauri v2 shell (`src-tauri/`) around the same server and UI. `bun run dev`
+keeps working as before, and both can run at the same time.
+
+### Prerequisites
+
+- Everything in [Requirements](#requirements).
+- Rust stable through rustup (`curl https://sh.rustup.rs -sSf | sh`). The
+  desktop scripts add `~/.cargo/bin` to PATH themselves, so a shell that has
+  not sourced `~/.cargo/env` works too.
+- Linux system libraries (Debian/Ubuntu):
+  `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev libxdo-dev build-essential file`.
+  The AppImage bundler also needs FUSE (`fuse3` works here).
+- The Tauri CLI comes from `node_modules` (`@tauri-apps/cli`), no global
+  install needed.
+
+### Commands
+
+```sh
+bun run desktop:dev     # compiles the sidecar, starts Vite on :5318, opens the window
+bun run desktop:build   # compiles the sidecar, builds the UI, the app and the packages
+```
+
+Extra arguments go to the Tauri CLI, e.g. `bun run desktop:build --bundles deb`.
+
+`desktop:dev` serves the UI from Vite (hot reload for `src/web`) on port 5318,
+so it does not clash with `bun run dev` on 5317. The server inside it is the
+compiled sidecar, so server changes need a restart of `desktop:dev`. Rust
+changes in `src-tauri/` rebuild and restart the app automatically.
+
+Build outputs (all git-ignored):
+
+| Path | What |
+| --- | --- |
+| `src-tauri/binaries/gat-server-<target triple>` | The compiled server (`bun build --compile`, ~100 MB, mostly the Bun runtime). |
+| `src-tauri/target/release/git-agent-tree` | The app binary; `gat-server` is copied next to it. Runs in place. |
+| `src-tauri/target/release/bundle/deb/git-agent-tree_<version>_amd64.deb` | Debian package: `/usr/bin/git-agent-tree`, `/usr/bin/gat-server`, a .desktop entry. |
+| `src-tauri/target/release/bundle/appimage/git-agent-tree_<version>_amd64.AppImage` | Portable AppImage. |
+
+### How it works
+
+- **Sidecar**: `scripts/build-sidecar.ts` compiles `src/server/index.ts` into
+  `src-tauri/binaries/gat-server-<triple>`; Tauri's `externalBin` bundles it
+  next to the app binary. At startup the app (`src-tauri/src/lib.rs`) asks the
+  OS for a free port on 127.0.0.1 and starts the sidecar with `GAT_PORT`,
+  `GAT_HOST=127.0.0.1` and `GAT_EXIT_ON_STDIN_EOF=1`. The server's output is
+  copied to the app's stderr with a `[gat-server]` prefix.
+- **Port handoff**: the window is created with an initialization script that
+  sets `window.__GAT_SERVER_URL__ = "http://127.0.0.1:<port>"` before the page
+  runs. `src/web/serverUrl.ts` uses it only if it is a loopback http(s) origin
+  (same rule as `?server=`). The window shows right away; the UI's normal
+  reconnect loop covers the second or so the server needs to start.
+- **Stopping**: on app exit the sidecar gets SIGTERM, then SIGKILL after
+  1.5 s. If the app dies without cleaning up (crash, SIGKILL), the server still
+  goes: its stdin is a pipe held by the app, and on Linux it is also started
+  with `PR_SET_PDEATHSIG=SIGKILL`.
+- **Server died**: if the sidecar exits while the app runs, the app tells the
+  page (`window.__GAT_SERVER_EXIT__` + a `gat:server-exit` DOM event, no Tauri
+  API in the UI) and the window shows "The git-agent-tree server stopped" with
+  the server's last output instead of an empty graph.
+- **Links**: navigation away from the app and `target="_blank"` links never
+  load in the webview; http(s) URLs are handed to the system browser
+  (`tauri-plugin-opener`, from Rust). Under WSL2 that is the Windows default
+  browser.
+- **Security**: the webview gets no IPC permissions at all
+  (`src-tauri/capabilities/main.json` is empty): starting the server and
+  opening links happen natively. The CSP allows scripts, styles, fonts and
+  images from the app itself only, and connections to `http://127.0.0.1:*`
+  and `ws://127.0.0.1:*`. The server accepts the webview's origin
+  (`tauri://localhost`, or `http(s)://tauri.localhost` on Windows) and keeps
+  its Host check.
+- **Window**: 1440×900, at least 900×560. Size, position and maximized state
+  are remembered (`tauri-plugin-window-state`), except under Wayland
+  (including WSLg), where only the maximized state is: Wayland does not let
+  apps place windows, and the size it reports includes the client-side
+  decorations, so restoring it would grow the window on every start.

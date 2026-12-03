@@ -1,0 +1,100 @@
+import type { AgentInfo, Branch, RemoteBranchRef, RepoSnapshot, Worktree } from "../shared/types.ts";
+
+/** One label drawn on a commit row. */
+export type CommitLabel =
+  | {
+      kind: "branch";
+      branch: Branch;
+      /** Remote refs of this branch that point at the same commit (collapsed into the label). */
+      syncedRemotes: RemoteBranchRef[];
+      isHead: boolean;
+      /** A linked worktree (not the main one) that has this branch checked out. */
+      worktree: Worktree | null;
+    }
+  | { kind: "remote"; branch: Branch; remote: RemoteBranchRef }
+  | { kind: "tag"; name: string }
+  | { kind: "detached"; worktree: Worktree; agents: AgentInfo[] };
+
+function labelRank(l: CommitLabel): number {
+  switch (l.kind) {
+    case "detached":
+      return 0;
+    case "branch":
+      return l.isHead ? 1 : l.branch.isDefault ? 2 : 3;
+    case "remote":
+      return 4;
+    case "tag":
+      return 5;
+  }
+}
+
+export function labelsByCommit(snap: RepoSnapshot): Map<string, CommitLabel[]> {
+  const map = new Map<string, CommitLabel[]>();
+  const add = (hash: string, label: CommitLabel) => {
+    const list = map.get(hash);
+    if (list) list.push(label);
+    else map.set(hash, [label]);
+  };
+  const linkedWorktreeByBranch = new Map(
+    snap.worktrees.filter((w) => !w.isMain && w.branch).map((w) => [w.branch!, w]),
+  );
+
+  for (const b of snap.branches) {
+    if (b.local) {
+      const synced = b.remotes.filter((r) => r.hash === b.local!.hash);
+      add(b.local.hash, {
+        kind: "branch",
+        branch: b,
+        syncedRemotes: synced,
+        isHead: !snap.head.detached && snap.head.branch === b.local.name,
+        worktree: linkedWorktreeByBranch.get(b.local.name) ?? null,
+      });
+      for (const r of b.remotes) if (r.hash !== b.local.hash) add(r.hash, { kind: "remote", branch: b, remote: r });
+    } else {
+      for (const r of b.remotes) add(r.hash, { kind: "remote", branch: b, remote: r });
+    }
+  }
+  for (const t of snap.tags) add(t.hash, { kind: "tag", name: t.name });
+  for (const w of snap.worktrees) if (w.detached && w.head && !w.prunable) {
+      const agents = snap.agents?.unattached.find((u) => u.worktreePath === w.path)?.agents ?? [];
+      add(w.head, { kind: "detached", worktree: w, agents });
+    }
+
+  for (const list of map.values()) list.sort((a, b) => labelRank(a) - labelRank(b));
+  return map;
+}
+
+export function labelText(l: CommitLabel): string {
+  switch (l.kind) {
+    case "branch":
+      return l.branch.name;
+    case "remote":
+      return l.remote.fullName;
+    case "tag":
+      return l.name;
+    case "detached":
+      return "HEAD";
+  }
+}
+
+/** Order for the branch list: HEAD, default, worktree branches, then most recent tip first. */
+export function sortBranches(snap: RepoSnapshot): Branch[] {
+  const time = new Map(snap.commits.map((c) => [c.hash, c.commitTime]));
+  const rank = (b: Branch) => {
+    if (b.local && !snap.head.detached && snap.head.branch === b.local.name) return 0;
+    if (b.isDefault) return 1;
+    if (b.local?.worktreePath) return 2;
+    return 3;
+  };
+  return [...snap.branches].sort(
+    (a, b) =>
+      rank(a) - rank(b) ||
+      (time.get(b.tipHash) ?? -1) - (time.get(a.tipHash) ?? -1) ||
+      a.name.localeCompare(b.name),
+  );
+}
+
+export function worktreeName(w: Worktree): string {
+  const parts = w.path.split("/").filter(Boolean);
+  return parts.slice(-2).join("/");
+}

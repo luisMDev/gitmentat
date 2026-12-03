@@ -1,0 +1,226 @@
+import { existsSync } from "node:fs";
+import { join, normalize } from "node:path";
+import { MAX_COMMIT_LIMIT, type Settings } from "../shared/types.ts";
+import { registerAnnotator } from "./annotations.ts";
+import { InvalidRepoError } from "./git/repoRoot.ts";
+import { AgentsLayer } from "./agents/layer.ts";
+import { GithubLayer } from "./github/layer.ts";
+import { Hub, NotFoundError } from "./hub.ts";
+
+const PORT = Number(process.env.GAT_PORT ?? 4317);
+const HOST = process.env.GAT_HOST ?? "127.0.0.1";
+const DIST_DIR = join(import.meta.dir, "../../dist");
+
+/**
+ * The server is bound to localhost, but any web page the user visits could
+ * still send requests to it. Only accept browser requests from local origins
+ * (the Vite dev server, the built UI served here, a Tauri webview). Extra
+ * origins can be allowed with GAT_ALLOWED_ORIGINS (comma separated).
+ */
+const EXTRA_ORIGINS = (process.env.GAT_ALLOWED_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+function originAllowed(origin: string | null): boolean {
+  if (!origin) return true;
+  if (EXTRA_ORIGINS.includes(origin)) return true;
+  try {
+    const u = new URL(origin);
+    // The desktop app's webview: tauri://localhost on Linux and macOS,
+    // http(s)://tauri.localhost on Windows.
+    if (u.protocol === "tauri:") return u.hostname === "localhost";
+    return ["localhost", "127.0.0.1", "[::1]", "tauri.localhost"].includes(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * DNS rebinding guard: a hostile page can make its own hostname resolve to
+ * 127.0.0.1, and its same-origin requests carry no Origin header. Only accept
+ * requests addressed to a local host name (any port, so the Vite proxy, which
+ * keeps the browser's Host header, still works). Extra names: GAT_ALLOWED_HOSTS.
+ */
+const EXTRA_HOSTS = (process.env.GAT_ALLOWED_HOSTS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+const LOCAL_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]", "tauri.localhost", ...EXTRA_HOSTS]);
+function hostAllowed(host: string | null): boolean {
+  if (!host) return false;
+  const h = host.toLowerCase();
+  const name = h.startsWith("[") ? h.slice(0, h.indexOf("]") + 1) : h.split(":")[0]!;
+  return LOCAL_HOSTNAMES.has(name);
+}
+
+function corsHeaders(origin: string | null): Record<string, string> {
+  if (!origin) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    Vary: "Origin",
+  };
+}
+
+function json(data: unknown, status = 200, origin: string | null = null): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json", ...corsHeaders(origin) },
+  });
+}
+
+async function readJson(req: Request): Promise<Record<string, unknown>> {
+  try {
+    const body = (await req.json()) as unknown;
+    return body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+// Annotators register before the hub starts so they see the first snapshots.
+// The agents annotator comes after GitHub: it reads PR authors to infer remote agents.
+let hubRef: Hub | null = null;
+const github = new GithubLayer({
+  republish: (id) => hubRef?.republish(id),
+  broadcast: (msg) => hubRef?.broadcast(msg),
+});
+registerAnnotator(github);
+const agents = process.env.GAT_AGENTS === "0" ? null : new AgentsLayer({ republish: (id) => hubRef?.republish(id) });
+if (agents) registerAnnotator(agents);
+const hub = await Hub.create();
+hubRef = hub;
+agents?.start();
+
+async function handleApi(req: Request, url: URL, origin: string | null): Promise<Response> {
+  const parts = url.pathname.split("/").filter(Boolean).slice(1); // drop "api"
+  const method = req.method;
+  const ok = (data: unknown, status = 200) => json(data, status, origin);
+
+  if (parts[0] === "health" && method === "GET") return ok({ ok: true, configPath: hub.configPath });
+
+  if (parts[0] === "settings") {
+    if (method === "GET") return ok(hub.settings);
+    if (method === "PUT") {
+      const body = await readJson(req);
+      const patch: Partial<Settings> = {};
+      if (body.fetchIntervalSec !== undefined) patch.fetchIntervalSec = Number(body.fetchIntervalSec);
+      if (body.commitLimit !== undefined) patch.commitLimit = Number(body.commitLimit);
+      return ok(await hub.updateSettings(patch));
+    }
+  }
+
+  if (parts[0] === "repos") {
+    const id = parts[1];
+    if (!id) {
+      if (method === "GET") return ok(hub.listRepos());
+      if (method === "POST") {
+        const body = await readJson(req);
+        if (typeof body.path !== "string" || !body.path.trim()) return ok({ error: "Body must include a \"path\"." }, 400);
+        return ok(await hub.addRepo(body.path), 201);
+      }
+    } else if (!parts[2]) {
+      if (method === "DELETE") {
+        await hub.removeRepo(id);
+        return ok({ ok: true });
+      }
+    } else if (parts[2] === "snapshot" && method === "GET") {
+      const snap = hub.getSnapshot(id);
+      return snap ? ok(snap) : ok({ error: "Snapshot not ready yet." }, 503);
+    } else if (parts[2] === "fetch" && method === "POST") {
+      void hub.fetchNow(id);
+      github.refresh(id);
+      return ok({ ok: true }, 202);
+    } else if (parts[2] === "github" && parts[3] === "checks" && parts[4] && method === "GET") {
+      const oid = parts[4];
+      if (!/^[0-9a-f]{40}$/.test(oid)) return ok({ error: "Expected a full commit hash" }, 400);
+      hub.getSnapshot(id); // 404 for unknown repos
+      try {
+        return ok(await github.commitChecks(id, oid));
+      } catch (e) {
+        return ok({ error: (e as Error).message }, 502);
+      }
+    } else if (parts[2] === "github" && !parts[3] && method === "POST") {
+      hub.getSnapshot(id); // 404 for unknown repos
+      github.refresh(id);
+      return ok({ ok: true }, 202);
+    } else if (parts[2] === "limit" && method === "PUT") {
+      const body = await readJson(req);
+      const limit = Math.floor(Number(body.limit));
+      if (!Number.isFinite(limit) || limit < 1 || limit > MAX_COMMIT_LIMIT) {
+        return ok({ error: "limit must be between 1 and " + MAX_COMMIT_LIMIT }, 400);
+      }
+      hub.setCommitLimit(id, limit);
+      return ok({ ok: true });
+    }
+  }
+  return ok({ error: "Not found" }, 404);
+}
+
+async function serveStatic(url: URL): Promise<Response> {
+  if (!existsSync(DIST_DIR)) {
+    return new Response("UI not built. Run \"bun run build\", or use \"bun run dev\" and open the Vite URL.", { status: 404 });
+  }
+  const rel = normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.[/\\])+/, "");
+  const file = Bun.file(join(DIST_DIR, rel === "/" ? "index.html" : rel));
+  if (await file.exists()) return new Response(file);
+  return new Response(Bun.file(join(DIST_DIR, "index.html")));
+}
+
+const server = Bun.serve({
+  port: PORT,
+  hostname: HOST,
+  async fetch(req, srv) {
+    const url = new URL(req.url);
+    const origin = req.headers.get("origin");
+    if (!hostAllowed(req.headers.get("host"))) return new Response("Host not allowed", { status: 421 });
+    if (!originAllowed(origin)) return new Response("Origin not allowed", { status: 403 });
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(origin) });
+
+    if (url.pathname === "/ws") {
+      if (srv.upgrade(req, { data: undefined })) return undefined;
+      return new Response("Expected a WebSocket upgrade", { status: 426 });
+    }
+    if (url.pathname.startsWith("/api/")) {
+      try {
+        return await handleApi(req, url, origin);
+      } catch (e) {
+        if (e instanceof InvalidRepoError) return json({ error: e.message }, 400, origin);
+        if (e instanceof NotFoundError) return json({ error: e.message }, 404, origin);
+        console.error("[api]", e);
+        return json({ error: (e as Error).message }, 500, origin);
+      }
+    }
+    return serveStatic(url);
+  },
+  websocket: {
+    open(ws) {
+      hub.addClient(ws);
+    },
+    close(ws) {
+      hub.removeClient(ws);
+    },
+    message() {
+      // Clients only listen; commands go through the HTTP API.
+    },
+  },
+});
+
+console.log("[git-agent-tree] server on http://" + server.hostname + ":" + server.port + " (config: " + hub.configPath + ")");
+// Machine-readable line for a parent process (the desktop app reads it to know the server is up).
+console.log("GAT_READY " + JSON.stringify({ port: server.port }));
+
+/**
+ * When started by the desktop app, stdin is a pipe owned by the app. It closes
+ * when the app exits for any reason (including a crash or SIGKILL), so the
+ * server exits instead of being left behind as an orphan.
+ */
+if (process.env.GAT_EXIT_ON_STDIN_EOF === "1") {
+  void (async () => {
+    try {
+      const reader = Bun.stdin.stream().getReader();
+      while (!(await reader.read()).done) {
+        // Ignore input; only the end of the stream matters.
+      }
+    } catch {
+      // A broken pipe means the parent is gone, same as EOF.
+    }
+    console.log("[git-agent-tree] parent closed stdin; exiting");
+    process.exit(0);
+  })();
+}

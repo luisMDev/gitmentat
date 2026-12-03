@@ -1,0 +1,28 @@
+[package]
+name = "git-agent-tree"
+version = "0.1.0"
+description = "Live git graph of several repositories with their PRs, checks and coding agents"
+edition = "2021"
+publish = false
+
+[lib]
+name = "git_agent_tree_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-window-state = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
+
+[target."cfg(unix)".dependencies]
+libc = "0.2"
