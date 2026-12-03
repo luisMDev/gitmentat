@@ -231,7 +231,8 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
             ) : null}
             <span className="flex-1" />
             <FetchStatus sync={sync} now={now} onFetch={() => void run(api.fetchNow(repo.id))} />
-            <DropdownMenu>
+            {/* Non-modal: no scroll lock, so no runtime <style> tag for the Tauri CSP to block. */}
+            <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon-sm" aria-label="More actions">
                   <EllipsisVertical />
