@@ -22,7 +22,7 @@ export function BranchAnnotationsSlot({ branch, placement }: { branch: Branch; p
   const { open } = useGithubPane();
   return (
     <>
-      <AgentBadges agents={agentsOf(branch)} placement={placement} onOpen={() => open({ kind: "branch", key: branch.key })} />
+      <AgentBadges agents={agentsOf(branch)} placement={placement} onOpen={() => open({ kind: "branch", key: branch.key, tab: "agents" })} />
       <GithubBadge branch={branch} placement={placement} />
     </>
   );

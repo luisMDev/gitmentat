@@ -6,6 +6,7 @@ import { fullDate, relativeTime, shortHash } from "../format.ts";
 import { labelText, labelsByCommit } from "../model.ts";
 import { GraphCell, LANE_WIDTH, ROW_HEIGHT, graphWidth } from "./GraphCell.tsx";
 import { RefLabel } from "./RefLabel.tsx";
+import { Button } from "./ui/button.tsx";
 
 /** Widest graph drawn; lanes beyond this are clipped. */
 const MAX_COLUMNS = 14;
@@ -118,9 +119,9 @@ export function CommitGraph({ snapshot, layout, now, focus, onLoadMore, loadingM
       {total === 0 ? <p className="graph-empty">This repository has no commits yet.</p> : null}
       {snapshot.truncated ? (
         <div className="graph-more">
-          <button type="button" onClick={onLoadMore} disabled={loadingMore}>
+          <Button variant="outline" size="sm" onClick={onLoadMore} disabled={loadingMore}>
             {loadingMore ? "Loading…" : "Load 400 more commits"}
-          </button>
+          </Button>
           <span>
             Showing the newest {total} commits.
             {layout.width > MAX_COLUMNS ? " Graph clipped to " + MAX_COLUMNS + " of " + layout.width + " lanes." : ""}

@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { ChevronRight, Download, EllipsisVertical, ExternalLink as ExternalIcon, EyeOff, RefreshCw, Trash2, X } from "lucide-react";
 import type { Branch, GithubRepoStatus, RepoEntry, RepoSnapshot, RepoSyncState } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { computeGraph } from "../graph/lanes.ts";
@@ -13,26 +14,54 @@ import { matchesAgentFilter, type AgentFilter } from "../agentModel.ts";
 import { GithubStatusBar } from "./GithubStatusBar.tsx";
 import { BranchList } from "./BranchList.tsx";
 import { CommitGraph, type FocusRequest } from "./CommitGraph.tsx";
-import { Icon } from "./Icon.tsx";
+import { cn } from "../lib/utils.ts";
+import { Button } from "./ui/button.tsx";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
 
 const LOAD_MORE_STEP = 400;
 
-function FetchStatus({ sync, now }: { sync: RepoSyncState | undefined; now: number }) {
+/** Short fetch state for the header ("2m ago"); the full sentence is in the tooltip. */
+function FetchStatus({ sync, now, onFetch }: { sync: RepoSyncState | undefined; now: number; onFetch: () => void }) {
   if (!sync) return null;
-  if (sync.fetching) return <span className="fetch-status is-busy">fetching…</span>;
   const last = sync.lastFetchAt;
-  if (sync.lastFetchOk === false && last) {
-    return (
-      <span className="fetch-status is-error" title={sync.lastFetchError ?? ""}>
-        fetch failed {ago(last, now)}
-      </span>
-    );
-  }
-  const parts: string[] = [];
-  parts.push(last ? "fetched " + ago(last, now) : "not fetched yet");
-  if (!sync.fetchEnabled) parts.push("auto fetch off");
-  else if (sync.nextFetchAt) parts.push("next " + untilTime(sync.nextFetchAt, now));
-  return <span className="fetch-status">{parts.join(", ")}</span>;
+  const failed = sync.lastFetchOk === false && !!last;
+  const short = sync.fetching ? "fetching…" : failed ? "fetch failed" : last ? ago(last, now) : "not fetched";
+  const detail: string[] = [];
+  if (failed) detail.push("Fetch failed " + ago(last, now) + ": " + (sync.lastFetchError ?? "unknown error"));
+  else detail.push(last ? "Fetched " + ago(last, now) : "Not fetched yet");
+  if (!sync.fetchEnabled) detail.push("Auto fetch is off");
+  else if (sync.nextFetchAt) detail.push("Next fetch " + untilTime(sync.nextFetchAt, now));
+  detail.push("Click to fetch now (git fetch --all --prune)");
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onFetch}
+          disabled={sync.fetching}
+          className={cn("gap-1.5 font-normal text-muted-foreground", failed && "text-danger")}
+          aria-label="Fetch now"
+        >
+          <Download className={cn(sync.fetching && "animate-bounce")} />
+          {short}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent className="max-w-sm flex-col items-start">
+        {detail.map((d) => (
+          <span key={d}>{d}</span>
+        ))}
+      </TooltipContent>
+    </Tooltip>
+  );
 }
 
 interface Props {
@@ -44,37 +73,50 @@ interface Props {
   onHide: () => void;
 }
 
-const GH_FILTERS: { id: GithubFilter; label: string }[] = [
-  { id: "open-pr", label: "open PRs" },
-  { id: "failing", label: "failing" },
-  { id: "running", label: "running" },
+type BranchFilter = GithubFilter | AgentFilter;
+
+const FILTERS: { id: BranchFilter; label: string; title: string; tone: string; kind: "gh" | "agent" }[] = [
+  { id: "waiting", label: "Waiting", title: "Branches where an agent waits for you", tone: "is-wait", kind: "agent" },
+  { id: "agents", label: "Agents", title: "Branches with a local agent or an active remote one", tone: "is-work", kind: "agent" },
+  { id: "failing", label: "Failing", title: "Branches with failing checks", tone: "is-fail", kind: "gh" },
+  { id: "running", label: "Running", title: "Branches with running checks", tone: "is-run", kind: "gh" },
+  { id: "open-pr", label: "Open PRs", title: "Branches with an open pull request", tone: "", kind: "gh" },
 ];
 
-const AGENT_FILTERS: { id: AgentFilter; label: string; title: string }[] = [
-  { id: "agents", label: "agents", title: "Branches with a local agent or an active remote one" },
-  { id: "waiting", label: "waiting", title: "Branches where an agent waits for you" },
-];
+function matchesBranchFilter(b: Branch, f: BranchFilter): boolean {
+  return f === "agents" || f === "waiting" ? matchesAgentFilter(b, f) : matchesFilter(b, f);
+}
 
-function AgentCount({ counts, onOpen }: { counts: NonNullable<RepoSnapshot["agents"]>["counts"]; onOpen: () => void }) {
+/** Pills in the pane header: only what needs attention, each opens or filters its detail. */
+function AgentPill({ counts, onOpen }: { counts: NonNullable<RepoSnapshot["agents"]>["counts"]; onOpen: () => void }) {
   if (counts.total === 0) return null;
   const parts = [counts.local ? counts.local + " local" : null, counts.remote ? counts.remote + " remote" : null].filter(Boolean).join(", ");
   return (
-    <button type="button" className="ag-count" onClick={onOpen} title={counts.total + " agents (" + parts + "). Click to list them."}>
-      {counts.waiting ? (
-        <span className="ag-count-wait">
-          {counts.waiting} waiting
-        </span>
-      ) : null}
-      {counts.working ? (
-        <span className="ag-count-work">
-          <span className="ag-dot" />
-          {counts.working} working
-        </span>
-      ) : null}
-      <span className="ag-count-total">
-        {counts.total} agent{counts.total === 1 ? "" : "s"}
-      </span>
-    </button>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button type="button" className={cn("pill", counts.waiting ? "pill-wait" : counts.working ? "pill-work" : "")} onClick={onOpen}>
+          {counts.waiting ? (
+            <>
+              <span className="pill-bang">!</span>
+              {counts.waiting} waiting for you
+            </>
+          ) : counts.working ? (
+            <>
+              <span className="pill-dot" />
+              {counts.working} working
+            </>
+          ) : (
+            <>
+              {counts.total} agent{counts.total === 1 ? "" : "s"}
+            </>
+          )}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>
+        {counts.total} agent{counts.total === 1 ? "" : "s"} ({parts}){counts.waiting && counts.working ? ", " + counts.working + " working" : ""}. Click to list
+        them.
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -86,8 +128,7 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
   const [hideMerged, setHideMerged] = useState(false);
   const [requestedLimit, setRequestedLimit] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [ghFilter, setGhFilter] = useState<GithubFilter | null>(null);
-  const [agentFilter, setAgentFilter] = useState<AgentFilter | null>(null);
+  const [filter, setFilter] = useState<BranchFilter | null>(null);
   const [detail, setDetail] = useState<GithubDetailTarget | null>(null);
   const closeDetail = useCallback(() => setDetail(null), []);
 
@@ -127,169 +168,179 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
     }
   };
 
-  const keepWhenHidingMerged = (b: Branch) => b.isDefault || !isMergedBranch(b) || !!b.local?.worktreePath;
-  const visibleBranches = branches.filter(
-    (b) =>
-      (!hideMerged || keepWhenHidingMerged(b)) &&
-      (!ghFilter || matchesFilter(b, ghFilter)) &&
-      (!agentFilter || matchesAgentFilter(b, agentFilter)),
-  );
-  const agentCounts = useMemo(() => {
-    const c: Record<AgentFilter, number> = { agents: 0, waiting: 0 };
-    for (const b of branches) for (const f of AGENT_FILTERS) if (matchesAgentFilter(b, f.id)) c[f.id]++;
-    return c;
-  }, [branches]);
-  const showAgentFilters = agentCounts.agents > 0 || agentFilter !== null;
-  const mergedCount = branches.length - branches.filter(keepWhenHidingMerged).length;
-  const ghCounts = useMemo(() => {
-    const c: Record<GithubFilter, number> = { "open-pr": 0, failing: 0, running: 0 };
-    for (const b of branches) for (const f of GH_FILTERS) if (matchesFilter(b, f.id)) c[f.id]++;
-    return c;
-  }, [branches]);
   const ghOn = !!github && github.state !== "off";
+  const keepWhenHidingMerged = (b: Branch) => b.isDefault || !isMergedBranch(b) || !!b.local?.worktreePath;
+  const visibleBranches = branches.filter((b) => (!hideMerged || keepWhenHidingMerged(b)) && (!filter || matchesBranchFilter(b, filter)));
+  const counts = useMemo(() => {
+    const c: Record<BranchFilter, number> = { agents: 0, waiting: 0, "open-pr": 0, failing: 0, running: 0 };
+    for (const b of branches) for (const f of FILTERS) if (matchesBranchFilter(b, f.id)) c[f.id]++;
+    return c;
+  }, [branches]);
+  // Only offer filters that would show something (or the active one, so it can be turned off).
+  const filters = FILTERS.filter((f) => (f.kind === "agent" || ghOn) && (counts[f.id] > 0 || filter === f.id));
+  const mergedCount = branches.length - branches.filter(keepWhenHidingMerged).length;
   const ghContext = useMemo(() => ({ status: github ?? null, open: setDetail }), [github]);
   const dirtyTotal = snapshot?.worktrees.reduce((n, w) => n + (w.dirtyCount ?? 0), 0) ?? 0;
+  const toggleFilter = (f: BranchFilter) => {
+    setFilter(filter === f ? null : f);
+    setBranchesOpen(true);
+  };
 
   return (
     <GithubContext.Provider value={ghContext}>
-    <section className="pane" aria-label={repo.name}>
-      <header className="pane-header">
-        <div className="pane-title">
-          <h2>{repo.name}</h2>
-          {snapshot?.github ? (
-            <ExternalLink className="pane-gh" href={snapshot.github.url}>
-              {snapshot.github.owner}/{snapshot.github.name}
-            </ExternalLink>
-          ) : null}
-          {snapshot?.agents ? <AgentCount counts={snapshot.agents.counts} onOpen={() => setDetail({ kind: "agents" })} /> : null}
-          <span className="pane-spacer" />
-          <FetchStatus sync={sync} now={now} />
-          <button type="button" className="icon-btn" onClick={() => void run(api.fetchNow(repo.id))} disabled={sync?.fetching} title="Fetch now (git fetch --all --prune)">
-            <Icon name="fetch" />
-          </button>
-          <button type="button" className="icon-btn" onClick={onHide} title="Hide this pane (keeps tracking)">
-            <Icon name="close" />
-          </button>
-        </div>
-        <div className="pane-meta">
-          <span className="pane-path" title={repo.path}>{displayPath(repo.path)}</span>
-          {snapshot ? (
-            <>
-              <span>
-                on <strong>{snapshot.head.detached ? "detached HEAD" : (snapshot.head.branch ?? "—")}</strong>
-              </span>
-              <span title={snapshot.worktrees.map((w) => displayPath(w.path) + " (" + (w.dirtyCount ?? "?") + " changed)").join("\n")}>
-                {snapshot.worktrees.length} worktree{snapshot.worktrees.length === 1 ? "" : "s"}
-                {dirtyTotal ? ", " + dirtyTotal + " changed files" : ""}
-              </span>
-            </>
-          ) : null}
-          <span className="pane-spacer" />
-          <button type="button" className="link-btn" onClick={remove}>Stop tracking</button>
-        </div>
-        {ghOn ? (
-          <GithubStatusBar
-            status={github}
-            failing={ghCounts.failing}
-            running={ghCounts.running}
-            filter={ghFilter}
-            onFilter={(f) => {
-              setGhFilter(f);
-              if (f) setBranchesOpen(true);
-            }}
-            onShowUnmatched={() => setDetail({ kind: "unmatched" })}
-            onRefresh={() => void run(api.refreshGithub(repo.id))}
-            now={now}
-          />
-        ) : null}
-        {sync?.snapshotError ? <p className="pane-error">Cannot read this repository: {sync.snapshotError}</p> : null}
-        {error ? (
-          <p className="pane-error" onClick={() => setError(null)}>
-            {error}
-          </p>
-        ) : null}
-      </header>
+      <section className="pane glass" aria-label={repo.name}>
+        <header className="pane-header">
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="truncate text-base font-semibold tracking-tight">{repo.name}</h2>
+            {snapshot?.github ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <ExternalLink className="pane-gh" href={snapshot.github.url}>
+                    <ExternalIcon className="size-3.5" />
+                  </ExternalLink>
+                </TooltipTrigger>
+                <TooltipContent>
+                  Open {snapshot.github.owner}/{snapshot.github.name} on GitHub
+                </TooltipContent>
+              </Tooltip>
+            ) : null}
+            {snapshot ? (
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5 pl-1">
+                {snapshot.agents ? <AgentPill counts={snapshot.agents.counts} onOpen={() => setDetail({ kind: "agents" })} /> : null}
+                {ghOn && counts.failing > 0 ? (
+                  <button type="button" className={cn("pill pill-fail", filter === "failing" && "is-on")} aria-pressed={filter === "failing"} onClick={() => toggleFilter("failing")} title="Show only branches with failing checks">
+                    <X className="size-3" strokeWidth={3} />
+                    {counts.failing} failing
+                  </button>
+                ) : null}
+                {ghOn && counts.running > 0 ? (
+                  <button type="button" className={cn("pill pill-run", filter === "running" && "is-on")} aria-pressed={filter === "running"} onClick={() => toggleFilter("running")} title="Show only branches with running checks">
+                    <span className="pill-dot" />
+                    {counts.running} running
+                  </button>
+                ) : null}
+                {ghOn ? (
+                  <GithubStatusBar
+                    status={github}
+                    onShowUnmatched={() => setDetail({ kind: "unmatched" })}
+                    onRefresh={() => void run(api.refreshGithub(repo.id))}
+                    now={now}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+            <span className="flex-1" />
+            <FetchStatus sync={sync} now={now} onFetch={() => void run(api.fetchNow(repo.id))} />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-sm" aria-label="More actions">
+                  <EllipsisVertical />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-52">
+                <DropdownMenuItem onSelect={() => void run(api.fetchNow(repo.id))} disabled={sync?.fetching}>
+                  <Download /> Fetch now
+                </DropdownMenuItem>
+                {ghOn ? (
+                  <DropdownMenuItem onSelect={() => void run(api.refreshGithub(repo.id))} disabled={github?.polling}>
+                    <RefreshCw /> Refresh GitHub data
+                  </DropdownMenuItem>
+                ) : null}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={onHide}>
+                  <EyeOff /> Hide pane
+                </DropdownMenuItem>
+                <DropdownMenuItem variant="destructive" onSelect={remove}>
+                  <Trash2 /> Stop tracking…
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
 
-      {!snapshot ? (
-        <p className="pane-loading">{sync?.snapshotError ? "" : "Reading repository…"}</p>
-      ) : (
-        <>
-          <div className={"branches" + (branchesOpen ? "" : " is-collapsed")}>
-            <div className="branches-head">
-              <button type="button" className="branches-toggle" onClick={() => setBranchesOpen(!branchesOpen)} aria-expanded={branchesOpen}>
-                <span className="caret">{branchesOpen ? "▾" : "▸"}</span> {branches.length} branches
-              </button>
-              {branchesOpen ? (
-                <>
-                  <span className="legend" title="Left cell: local branch. Right cell: remote branch.">
-                    <span className="presence">
-                      <span className="presence-cell on" />
-                      <span className="presence-cell" />
-                    </span>
-                    local
-                    <span className="presence">
-                      <span className="presence-cell" />
-                      <span className="presence-cell on" />
-                    </span>
-                    remote
+          {snapshot ? (
+            <p className="pane-sub">
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="truncate">
+                    on <strong>{snapshot.head.detached ? "detached HEAD" : (snapshot.head.branch ?? "—")}</strong>
+                    {" · "}
+                    {snapshot.worktrees.length} worktree{snapshot.worktrees.length === 1 ? "" : "s"}
+                    {dirtyTotal ? " · " + dirtyTotal + " changed file" + (dirtyTotal === 1 ? "" : "s") : ""}
                   </span>
-                  <span className="pane-spacer" />
-                  {showAgentFilters ? (
-                    <span className="gh-filters" role="group" aria-label="Filter by agents">
-                      {AGENT_FILTERS.map((f) => (
-                        <button
-                          key={f.id}
-                          type="button"
-                          title={f.title}
-                          className={"gh-filter ag-filter is-" + f.id + (agentFilter === f.id ? " is-on" : "") + (agentCounts[f.id] ? " has-items" : "")}
-                          aria-pressed={agentFilter === f.id}
-                          disabled={!agentCounts[f.id] && agentFilter !== f.id}
-                          onClick={() => setAgentFilter(agentFilter === f.id ? null : f.id)}
-                        >
-                          {f.label} {agentCounts[f.id]}
-                        </button>
-                      ))}
+                </TooltipTrigger>
+                <TooltipContent className="max-w-md flex-col items-start font-mono">
+                  <span>{displayPath(repo.path)}</span>
+                  {snapshot.worktrees.map((w) => (
+                    <span key={w.path} className="opacity-80">
+                      {displayPath(w.path)} ({w.dirtyCount ?? "?"} changed)
                     </span>
-                  ) : null}
-                  {ghOn ? (
-                    <span className="gh-filters" role="group" aria-label="Filter by GitHub state">
-                      {GH_FILTERS.map((f) => (
-                        <button
-                          key={f.id}
-                          type="button"
-                          className={"gh-filter is-" + f.id + (ghFilter === f.id ? " is-on" : "") + (ghCounts[f.id] ? " has-items" : "")}
-                          aria-pressed={ghFilter === f.id}
-                          disabled={!ghCounts[f.id] && ghFilter !== f.id}
-                          onClick={() => setGhFilter(ghFilter === f.id ? null : f.id)}
-                        >
-                          {f.label} {ghCounts[f.id]}
-                        </button>
-                      ))}
-                    </span>
-                  ) : null}
-                  {mergedCount > 0 ? (
-                    <label className="check">
-                      <input type="checkbox" checked={hideMerged} onChange={(e) => setHideMerged(e.target.checked)} />
-                      hide {mergedCount} merged
-                    </label>
-                  ) : null}
-                </>
-              ) : null}
-            </div>
-            {branchesOpen ? (
-              <>
+                  ))}
+                </TooltipContent>
+              </Tooltip>
+            </p>
+          ) : null}
+
+          {sync?.snapshotError ? <p className="pane-error">Cannot read this repository: {sync.snapshotError}</p> : null}
+          {error ? (
+            <p className="pane-error" onClick={() => setError(null)} title="Click to dismiss">
+              {error}
+            </p>
+          ) : null}
+        </header>
+
+        {!snapshot ? (
+          <p className="px-4 py-6 text-muted-foreground">{sync?.snapshotError ? "" : "Reading repository…"}</p>
+        ) : (
+          <>
+            <Collapsible open={branchesOpen} onOpenChange={setBranchesOpen} className="branches">
+              <div className="branches-head">
+                <CollapsibleTrigger asChild>
+                  <button type="button" className="branches-toggle">
+                    <ChevronRight className={cn("size-4 transition-transform", branchesOpen && "rotate-90")} />
+                    Branches
+                    <span className="count">{filter || hideMerged ? visibleBranches.length + "/" + branches.length : branches.length}</span>
+                  </button>
+                </CollapsibleTrigger>
+                <span className="flex-1" />
+                {branchesOpen ? (
+                  <div className="segmented" role="group" aria-label="Filter branches">
+                    {filters.length ? (
+                      <button type="button" className={cn(!filter && "is-on")} aria-pressed={!filter} onClick={() => setFilter(null)}>
+                        All
+                      </button>
+                    ) : null}
+                    {filters.map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        title={f.title}
+                        className={cn(f.tone, filter === f.id && "is-on")}
+                        aria-pressed={filter === f.id}
+                        onClick={() => toggleFilter(f.id)}
+                      >
+                        {f.label} <span className="count">{counts[f.id]}</span>
+                      </button>
+                    ))}
+                    {mergedCount > 0 ? (
+                      <button
+                        type="button"
+                        className={cn(hideMerged && "is-on")}
+                        aria-pressed={hideMerged}
+                        onClick={() => setHideMerged(!hideMerged)}
+                        title="Hide branches already merged into the default branch"
+                      >
+                        Hide merged <span className="count">{mergedCount}</span>
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+              <CollapsibleContent className="branches-body">
                 <BranchList snapshot={snapshot} branches={visibleBranches} colorOf={colorOf} onSelect={selectBranch} selectedKey={selectedKey} />
-                {(ghFilter || agentFilter) && visibleBranches.length === 0 ? (
-                  <p className="branches-note is-quiet">
+                {filter && visibleBranches.length === 0 ? (
+                  <p className="branches-note">
                     No branch matches this filter.{" "}
-                    <button
-                      type="button"
-                      className="link-btn"
-                      onClick={() => {
-                        setGhFilter(null);
-                        setAgentFilter(null);
-                      }}
-                    >
+                    <button type="button" className="link" onClick={() => setFilter(null)}>
                       Show all branches
                     </button>
                   </p>
@@ -298,19 +349,18 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
                   <p className="branches-note">
                     The tip of <strong>{missingTip}</strong> is older than the {snapshot.commits.length} loaded commits.{" "}
                     {snapshot.truncated ? (
-                      <button type="button" className="link-btn" onClick={loadMore}>
+                      <button type="button" className="link" onClick={loadMore}>
                         Load {LOAD_MORE_STEP} more
                       </button>
                     ) : null}
                   </p>
                 ) : null}
-              </>
-            ) : null}
-          </div>
-          <CommitGraph snapshot={snapshot} layout={layout} now={now} focus={focus} onLoadMore={loadMore} loadingMore={loadingMore} />
-        </>
-      )}
-      {detail ? (
+              </CollapsibleContent>
+            </Collapsible>
+            <CommitGraph snapshot={snapshot} layout={layout} now={now} focus={focus} onLoadMore={loadMore} loadingMore={loadingMore} />
+          </>
+        )}
+        {detail ? (
           <GithubDetail
             repoId={repo.id}
             target={detail}
@@ -323,7 +373,7 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
             onTarget={setDetail}
           />
         ) : null}
-    </section>
+      </section>
     </GithubContext.Provider>
   );
 }

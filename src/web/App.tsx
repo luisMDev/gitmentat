@@ -2,22 +2,33 @@ import { useAppState, type ServerExit } from "./store.ts";
 import { useLocalStorage, useNow } from "./hooks.ts";
 import { AddRepoForm, TopBar } from "./components/TopBar.tsx";
 import { RepoPane } from "./components/RepoPane.tsx";
+import { cn } from "./lib/utils.ts";
+
+function EmptyCard({ children, role }: { children: React.ReactNode; role?: string }) {
+  return (
+    <div className="m-auto w-full max-w-xl p-6" role={role}>
+      <div className="glass rounded-3xl p-8">{children}</div>
+    </div>
+  );
+}
 
 function ServerStopped({ exit }: { exit: ServerExit }) {
   return (
-    <div className="empty server-stopped" role="alert">
-      <h1>The git-agent-tree server stopped</h1>
-      <p>
+    <EmptyCard role="alert">
+      <h1 className="mb-2 text-xl font-semibold tracking-tight">The git-agent-tree server stopped</h1>
+      <p className="text-muted-foreground">
         {exit.code === null ? "It was killed by a signal." : "It exited with code " + exit.code + "."} The graphs cannot update
         without it. Quit and reopen the app to start it again.
       </p>
       {exit.log ? (
         <>
-          <p className="server-log-title">Last server output</p>
-          <pre className="server-log">{exit.log}</pre>
+          <p className="mt-5 mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">Last server output</p>
+          <pre className="max-h-72 overflow-auto rounded-xl bg-black/5 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap dark:bg-black/30">
+            {exit.log}
+          </pre>
         </>
       ) : null}
-    </div>
+    </EmptyCard>
   );
 }
 
@@ -28,9 +39,10 @@ export function App() {
   const [hidden, setHidden] = useLocalStorage<string[]>("gat.hiddenRepos", []);
   const toggle = (id: string) => setHidden(hidden.includes(id) ? hidden.filter((h) => h !== id) : [...hidden, id]);
   const visible = state.repos.filter((r) => !hidden.includes(r.id));
+  const stale = state.loaded && !state.connected && !state.serverExit;
 
   return (
-    <div className="app">
+    <div className="flex h-full flex-col">
       <TopBar
         repos={state.repos}
         sync={state.sync}
@@ -40,28 +52,28 @@ export function App() {
         connected={state.connected}
         serverStopped={!!state.serverExit}
       />
-      {state.serverExit ? null : state.loaded && !state.connected ? (
-        <div className="conn-banner" role="status">
+      {stale ? (
+        <div className="mx-3 mt-2 rounded-xl border border-warn/30 bg-warn/10 px-4 py-2 text-sm text-foreground" role="status">
           The server is not answering. Showing the last data it sent; reconnecting…
         </div>
       ) : null}
-      <main className={"panes" + (state.loaded && !state.connected && !state.serverExit ? " is-stale" : "")}>
+      <main className={cn("flex min-h-0 flex-1 gap-3 p-3", stale && "opacity-60 saturate-50")}>
         {state.serverExit ? (
           <ServerStopped exit={state.serverExit} />
         ) : !state.loaded ? (
-          <div className="empty">
-            <p>{state.connected ? "Loading…" : "Waiting for the git-agent-tree server…"}</p>
-          </div>
+          <EmptyCard>
+            <p className="text-muted-foreground">{state.connected ? "Loading…" : "Waiting for the git-agent-tree server…"}</p>
+          </EmptyCard>
         ) : state.repos.length === 0 ? (
-          <div className="empty">
-            <h1>Track a repository</h1>
-            <p>Paste the absolute path of a git repository. Every worktree of it shows up in one graph.</p>
+          <EmptyCard>
+            <h1 className="mb-2 text-xl font-semibold tracking-tight">Track a repository</h1>
+            <p className="mb-5 text-muted-foreground">Paste the absolute path of a git repository. Every worktree of it shows up in one graph.</p>
             <AddRepoForm autoFocus />
-          </div>
+          </EmptyCard>
         ) : visible.length === 0 ? (
-          <div className="empty">
-            <p>All repositories are hidden. Click a name in the top bar to show it.</p>
-          </div>
+          <EmptyCard>
+            <p className="text-muted-foreground">All repositories are hidden. Click a name in the top bar to show it.</p>
+          </EmptyCard>
         ) : (
           visible.map((r) => (
             <RepoPane

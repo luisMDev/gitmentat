@@ -5,8 +5,11 @@ import { ago } from "../format.ts";
 import type { GithubDetailTarget } from "../githubContext.ts";
 import { checkTiming, PR_STATE_LABEL } from "../githubModel.ts";
 import { Icon } from "./Icon.tsx";
+import { X } from "lucide-react";
+import { Button } from "./ui/button.tsx";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs.tsx";
 import { ExternalLink } from "./ExternalLink.tsx";
-import { BranchAgents, RepoAgentsDetail } from "./AgentsDetail.tsx";
+import { AgentList, RepoAgentsDetail } from "./AgentsDetail.tsx";
 import type { RepoSnapshot } from "../../shared/types.ts";
 
 const BUCKET_LABEL: Record<CheckItem["bucket"], string> = {
@@ -175,38 +178,68 @@ function PrHeader({ pr, now }: { pr: PullRequestInfo; now: number }) {
   );
 }
 
-function BranchDetail({ repoId, branch, repoUrl, ghOn, now }: { repoId: string; branch: Branch; repoUrl: string | null; ghOn: boolean; now: number }) {
+type BranchTab = "agents" | "pr" | "checks";
+
+/** The tab that answers "what needs me here?" first. */
+function defaultTab(branch: Branch): BranchTab {
+  const agents = branch.annotations.agents ?? [];
   const g = branch.annotations.github;
-  if (!g) {
-    return (
-      <>
-        <BranchAgents branch={branch} now={now} />
-        {ghOn ? <p className="gh-note">GitHub has no pull request or checks for this branch.</p> : null}
-        {!ghOn && !(branch.annotations.agents ?? []).length ? <p className="gh-note">No agent is working on this branch.</p> : null}
-      </>
-    );
-  }
+  if (agents.some((a) => a.state === "waiting")) return "agents";
+  if (g?.checks && (g.checks.state === "failing" || g.checks.state === "running")) return "checks";
+  if (agents.length) return "agents";
+  if (g?.pr) return "pr";
+  return g?.checks ? "checks" : "agents";
+}
+
+/**
+ * One branch, split into tabs so only one kind of detail is on screen at a
+ * time: its agents, its pull request (plus other PRs from the branch) and its checks.
+ */
+function BranchDetail({ repoId, branch, repoUrl, ghOn, now, initialTab }: { repoId: string; branch: Branch; repoUrl: string | null; ghOn: boolean; now: number; initialTab?: BranchTab }) {
+  const g = branch.annotations.github;
+  const agents = branch.annotations.agents ?? [];
+  const [tab, setTab] = useState<BranchTab>(() => initialTab ?? defaultTab(branch));
+  const checks = g?.checks ?? null;
   return (
-    <>
-      <BranchAgents branch={branch} now={now} />
-      {g.pr ? <PrHeader pr={g.pr} now={now} /> : <p className="gh-note">No pull request for this branch.</p>}
-      {g.checks ? <Checks repoId={repoId} checks={g.checks} source={g.checksSource} repoUrl={repoUrl} now={now} /> : <p className="gh-note">No checks ran on this branch.</p>}
-      {g.otherPrs.length ? (
-        <section className="gh-section">
-          <h4>Other pull requests from this branch</h4>
-          <ul className="gh-plain">
-            {g.otherPrs.map((p) => (
-              <li key={p.number}>
-                <span className={"gh-state is-" + p.state}>{PR_STATE_LABEL[p.state]}</span>
-                <ExtLink href={p.url}>
-                  #{p.number} {p.title}
-                </ExtLink>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-    </>
+    <Tabs value={tab} onValueChange={(v) => setTab(v as BranchTab)} className="min-w-0 gap-3">
+      <TabsList className="w-full">
+        <TabsTrigger value="agents">
+          Agents <span className="tab-count">{agents.length}</span>
+          {agents.some((a) => a.state === "waiting") ? <span className="tab-alert is-wait" /> : null}
+        </TabsTrigger>
+        <TabsTrigger value="pr" disabled={!ghOn}>
+          Pull request {g?.pr ? <span className="tab-count">#{g.pr.number}</span> : null}
+        </TabsTrigger>
+        <TabsTrigger value="checks" disabled={!ghOn}>
+          Checks {checks ? <span className="tab-count">{checks.total}</span> : null}
+          {checks?.state === "failing" ? <span className="tab-alert is-fail" /> : checks?.state === "running" ? <span className="tab-alert is-run" /> : null}
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value="agents">
+        {agents.length ? <AgentList agents={agents} now={now} /> : <p className="gh-note">No agent is working on this branch.</p>}
+      </TabsContent>
+      <TabsContent value="pr">
+        {g?.pr ? <PrHeader pr={g.pr} now={now} /> : <p className="gh-note">No pull request for this branch.</p>}
+        {g?.otherPrs.length ? (
+          <section className="gh-section">
+            <h4>Other pull requests from this branch</h4>
+            <ul className="gh-plain">
+              {g.otherPrs.map((p) => (
+                <li key={p.number}>
+                  <span className={"gh-state is-" + p.state}>{PR_STATE_LABEL[p.state]}</span>
+                  <ExtLink href={p.url}>
+                    #{p.number} {p.title}
+                  </ExtLink>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </TabsContent>
+      <TabsContent value="checks">
+        {checks ? <Checks repoId={repoId} checks={checks} source={g?.checksSource ?? null} repoUrl={repoUrl} now={now} /> : <p className="gh-note">No checks ran on this branch.</p>}
+      </TabsContent>
+    </Tabs>
   );
 }
 
@@ -266,12 +299,12 @@ export function GithubDetail({ repoId, target, branches, status, repoUrl, snapsh
       : target.kind === "unmatched" ? "Open PRs without a local branch" : branch ? (branch.presence === "remote" ? branch.remotes[0]!.fullName : branch.name) : "Branch is gone";
 
   return (
-    <aside className="gh-detail" aria-label="Details">
+    <aside className="gh-detail glass-float" aria-label="Details">
       <header className="gh-detail-head">
         <h3 title={title}>{title}</h3>
-        <button type="button" className="icon-btn" onClick={onClose} title="Close (Esc)">
-          <Icon name="close" />
-        </button>
+        <Button variant="ghost" size="icon-sm" onClick={onClose} title="Close (Esc)" aria-label="Close details">
+          <X />
+        </Button>
       </header>
       {status?.stale && target.kind !== "agents" ? (
         <p className="gh-stale">
@@ -284,7 +317,7 @@ export function GithubDetail({ repoId, target, branches, status, repoUrl, snapsh
         ) : target.kind === "unmatched" ? (
           status ? <UnmatchedDetail status={status} /> : null
         ) : branch ? (
-          <BranchDetail repoId={repoId} branch={branch} repoUrl={repoUrl} ghOn={!!status && status.state !== "off"} now={now} />
+          <BranchDetail key={branch.key + ":" + (target.kind === "branch" ? (target.tab ?? "") : "")} initialTab={target.kind === "branch" ? target.tab : undefined} repoId={repoId} branch={branch} repoUrl={repoUrl} ghOn={!!status && status.state !== "off"} now={now} />
         ) : (
           <p className="gh-note">This branch no longer exists.</p>
         )}

@@ -103,7 +103,8 @@ src/server/annotations.ts  Seam where phases 2 and 3 attach per-branch data
 src/server/github/         GitHub layer: query, client (token + errors), mapping, poll schedule, poller
 src/server/agents/         Agents layer: one adapter per source, merge, cwd placement, remote inference
 src/web/graph/lanes.ts     Lane assignment for the commit graph
-src/web/components/        React UI
+src/web/components/        React UI (src/web/components/ui: shadcn/ui primitives)
+src/web/index.css          Design tokens (light/dark liquid glass theme) and Tailwind setup
 ```
 
 - **Snapshot**: commits (`git log --date-order` over all local and remote
@@ -211,6 +212,28 @@ files or CLI are missing:
   is solid magenta with "!", done is green, idle grey. Remote tokens have a
   dashed outline. Tokens are sorted most urgent first, so a waiting agent is
   never hidden behind "+N". Click a token for the detail panel.
+
+### UI stack
+
+- **Tailwind CSS v4 + shadcn/ui** (`components.json`, style `radix-nova`).
+  Primitives live in `src/web/components/ui` and are owned by the repo; add
+  more with `bunx shadcn@latest add <name>`. `@/` resolves to `src/web`.
+- **Tokens**: `src/web/index.css` defines every color, radius, surface and
+  shadow for the light and dark themes (shadcn names plus app tokens such as
+  `--agent-work`, `--agent-wait`, `--lane-0..7`). `src/web/styles.css` holds
+  the app's own components (graph rows, ref labels, agent tokens, checks) on
+  top of those tokens, in Tailwind's `components` layer.
+- **Theme**: light, dark or system, chosen in the settings popover (top bar)
+  and kept in localStorage (`gat.theme`); `.dark` on `<html>` switches it.
+- **Glass and performance**: `glass` is a translucent surface without blur
+  (panes); `glass-float` adds `backdrop-filter` and is only used on layers
+  that float over content (top bar, detail panel, popovers, menus). Rows of
+  the branch list and the commit graph never get a blur.
+- **Less on screen**: the pane header shows only pills that need attention
+  (agents waiting/working, checks failing/running, GitHub); fetch timing,
+  polling and rate limit details are in tooltips and popovers; pane actions
+  are in the "…" menu; the branch detail panel is split into Agents, Pull
+  request and Checks tabs.
 
 ### Lane algorithm
 

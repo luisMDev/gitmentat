@@ -1,9 +1,9 @@
 import type { GraphRow } from "../graph/lanes.ts";
 import { laneColor } from "../graph/colors.ts";
 
-export const ROW_HEIGHT = 24;
-export const LANE_WIDTH = 14;
-const PAD = 6;
+export const ROW_HEIGHT = 28;
+export const LANE_WIDTH = 16;
+const PAD = 8;
 
 function x(col: number): number {
   return PAD + col * LANE_WIDTH + LANE_WIDTH / 2;
@@ -28,17 +28,17 @@ export function GraphCell({ row, columns, isHead }: { row: GraphRow; columns: nu
   return (
     <svg className="graph-cell" width={w} height={ROW_HEIGHT} aria-hidden="true">
       {row.top.map((s, i) => (
-        <path key={"t" + i} d={path(s.from, s.to, 0, mid)} stroke={laneColor(s.color)} />
+        <path key={"t" + i} d={path(s.from, s.to, 0, mid)} style={{ stroke: laneColor(s.color) }} />
       ))}
       {row.bottom.map((s, i) => (
-        <path key={"b" + i} d={path(s.from, s.to, mid, ROW_HEIGHT)} stroke={laneColor(s.color)} />
+        <path key={"b" + i} d={path(s.from, s.to, mid, ROW_HEIGHT)} style={{ stroke: laneColor(s.color) }} />
       ))}
       {isHead ? (
-        <circle cx={x(row.col)} cy={mid} r={5} className="dot-head" stroke={color} />
+        <circle cx={x(row.col)} cy={mid} r={5} className="dot-head" style={{ stroke: color }} />
       ) : row.isMerge ? (
-        <circle cx={x(row.col)} cy={mid} r={3.2} className="dot-merge" stroke={color} />
+        <circle cx={x(row.col)} cy={mid} r={3.2} className="dot-merge" style={{ stroke: color }} />
       ) : (
-        <circle cx={x(row.col)} cy={mid} r={4} fill={color} className="dot" />
+        <circle cx={x(row.col)} cy={mid} r={4} className="dot" style={{ fill: color }} />
       )}
     </svg>
   );

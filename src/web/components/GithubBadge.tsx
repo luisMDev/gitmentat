@@ -49,12 +49,23 @@ function ChecksChip({ checks, placement }: { checks: ChecksSummary; placement: "
   return null;
 }
 
-function ReviewMark({ pr }: { pr: PullRequestInfo }) {
-  if (pr.state === "merged" || pr.state === "closed") return <span />;
-  if (pr.reviewDecision === "approved") return <span className="gh-review is-approved" title="Approved"><Icon name="check" size={11} /></span>;
-  if (pr.reviewDecision === "changes_requested") return <span className="gh-review is-changes" title="Changes requested"><Icon name="review" size={12} /></span>;
-  if (pr.reviewDecision === "review_required") return <span className="gh-review is-required" title="Review required"><Icon name="review" size={12} /></span>;
-  return <span />;
+/**
+ * One mark for "this PR needs a human": merge conflicts first, then changes
+ * requested, then unresolved review threads. The full list is in the tooltip
+ * and the detail panel.
+ */
+function AttentionMark({ pr }: { pr: PullRequestInfo }) {
+  if (pr.mergeable === "conflicting") return <span className="gh-attn is-bad" title="Merge conflicts"><Icon name="conflict" size={12} /></span>;
+  if (pr.reviewDecision === "changes_requested") return <span className="gh-attn is-bad" title="Changes requested"><Icon name="review" size={12} /></span>;
+  if (pr.unresolvedThreads > 0)
+    return (
+      <span className="gh-attn is-warn" title={pr.unresolvedThreads + " unresolved review threads"}>
+        <Icon name="thread" size={12} />
+        {pr.unresolvedThreads}
+      </span>
+    );
+  if (pr.reviewDecision === "approved") return <span className="gh-attn is-ok" title="Approved"><Icon name="check" size={12} /></span>;
+  return null;
 }
 
 function summaryTitle(g: BranchGithub): string {
@@ -78,7 +89,8 @@ function summaryTitle(g: BranchGithub): string {
 /**
  * Compact GitHub summary of a branch. "label" (inside a ref label in the
  * graph) shows PR number, checks and conflicts; "row" (branch list) adds
- * review decision, comments and unresolved threads in fixed columns.
+ * one attention mark (conflicts, changes requested, unresolved threads or
+ * approved) in fixed columns.
  */
 export function GithubBadge({ branch, placement }: { branch: Branch; placement: "label" | "row" }) {
   const { status, open } = useGithubPane();
@@ -88,7 +100,7 @@ export function GithubBadge({ branch, placement }: { branch: Branch; placement: 
   const openDetail = (e: MouseEvent | KeyboardEvent) => {
     e.stopPropagation();
     e.preventDefault();
-    open({ kind: "branch", key: branch.key });
+    open({ kind: "branch", key: branch.key, tab: g.checks && (g.checks.state === "failing" || g.checks.state === "running") ? "checks" : g.pr ? "pr" : "checks" });
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Enter" || e.key === " ") openDetail(e);
@@ -107,26 +119,7 @@ export function GithubBadge({ branch, placement }: { branch: Branch; placement: 
         <>
           <span className="gh-col gh-col-pr">{pr ? <PrChip pr={pr} /> : null}</span>
           <span className="gh-col gh-col-checks">{g.checks ? <ChecksChip checks={g.checks} placement="row" /> : null}</span>
-          <span className="gh-col gh-col-review">{pr ? <ReviewMark pr={pr} /> : null}</span>
-          <span className="gh-col gh-col-comments">
-            {pr && pr.commentCount > 0 ? (
-              <span className="gh-count" title={pr.commentCount + " comments, " + pr.reviewCount + " reviews"}>
-                <Icon name="comment" size={11} />
-                {pr.commentCount}
-              </span>
-            ) : null}
-          </span>
-          <span className="gh-col gh-col-threads">
-            {live && pr.unresolvedThreads > 0 ? (
-              <span className="gh-count is-unresolved" title={pr.unresolvedThreads + " unresolved review threads"}>
-                <Icon name="thread" size={11} />
-                {pr.unresolvedThreads}
-              </span>
-            ) : null}
-          </span>
-          <span className="gh-col gh-col-conflict">
-            {live && pr.mergeable === "conflicting" ? <span className="gh-conflict" title="Merge conflicts"><Icon name="conflict" size={11} /></span> : null}
-          </span>
+          <span className="gh-col gh-col-attention">{live ? <AttentionMark pr={pr} /> : null}</span>
         </>
       ) : (
         <>

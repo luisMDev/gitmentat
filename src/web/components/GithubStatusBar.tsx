@@ -1,14 +1,12 @@
+import { AlertTriangle, GitPullRequest, RefreshCw } from "lucide-react";
 import type { GithubRepoStatus } from "../../shared/types.ts";
 import { ago, untilTime } from "../format.ts";
-import type { GithubFilter } from "../githubModel.ts";
-import { Icon } from "./Icon.tsx";
+import { cn } from "../lib/utils.ts";
+import { Button } from "./ui/button.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover.tsx";
 
 interface Props {
   status: GithubRepoStatus;
-  failing: number;
-  running: number;
-  filter: GithubFilter | null;
-  onFilter: (f: GithubFilter | null) => void;
   onShowUnmatched: () => void;
   onRefresh: () => void;
   now: number;
@@ -21,65 +19,79 @@ const ERROR_HINT: Record<string, string> = {
   "rate-limited": "Polling resumes when the limit resets.",
 };
 
-/** One line in the pane header: failing/running counts first, then PRs, freshness and errors. */
-export function GithubStatusBar({ status, failing, running, filter, onFilter, onShowUnmatched, onRefresh, now }: Props) {
-  const toggle = (f: GithubFilter) => onFilter(filter === f ? null : f);
+/**
+ * The repo's GitHub connection as one pill in the pane header: open PR count,
+ * or a warning when polling fails. Freshness, polling schedule, rate limit,
+ * PRs without a local branch and the refresh action are in its popover.
+ * (Failing/running counts are their own pills next to it, see RepoPane.)
+ */
+export function GithubStatusBar({ status, onShowUnmatched, onRefresh, now }: Props) {
   const rl = status.rateLimit;
-  const freshness = status.lastSuccessAt
-    ? "updated " + ago(status.lastSuccessAt, now) + (status.polling ? ", refreshing" : "")
-    : status.polling || status.state === "loading"
-      ? "loading…"
-      : "";
-  const pollTitle = [
-    status.nextPollAt ? "Next poll " + untilTime(status.nextPollAt, now) + (status.pollReason && status.pollReason !== "normal" ? " (" + status.pollReason + ")" : "") : null,
-    rl ? "Rate limit: " + rl.remaining + " of " + rl.limit + " left, resets " + untilTime(rl.resetAt, now) + "; last query cost " + rl.cost : null,
-  ]
-    .filter(Boolean)
-    .join("\n");
-
+  const error = status.state === "error";
+  const loading = status.state === "loading" || (!status.lastSuccessAt && status.polling);
+  const label = error ? "GitHub error" : loading ? "GitHub…" : status.openPrCount + " open PR" + (status.openPrCount === 1 ? "" : "s");
   return (
-    <div className={"gh-bar" + (status.state === "error" ? " has-error" : "")}>
-      <span className="gh-bar-name">GitHub</span>
-      {failing > 0 ? (
-        <button type="button" className={"gh-alert is-failing" + (filter === "failing" ? " is-on" : "")} onClick={() => toggle("failing")} title="Show only branches with failing checks">
-          <Icon name="x" size={10} />
-          {failing} failing
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className={cn("pill", error && "pill-warn")}
+          aria-label={"GitHub: " + label}
+        >
+          {error ? <AlertTriangle className="size-3.5" /> : <GitPullRequest className="size-3.5" />}
+          {label}
         </button>
-      ) : null}
-      {running > 0 ? (
-        <button type="button" className={"gh-alert is-running" + (filter === "running" ? " is-on" : "")} onClick={() => toggle("running")} title="Show only branches with running checks">
-          <span className="gh-pulse" />
-          {running} running
-        </button>
-      ) : null}
-      {status.state !== "loading" && status.lastSuccessAt ? (
-        <span className="gh-bar-prs">
-          {status.openPrCount} open PR{status.openPrCount === 1 ? "" : "s"}
-          {status.unmatchedOpenPrs.length ? (
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-80 gap-3 p-4">
+        <div className="flex items-center gap-2">
+          <GitPullRequest className="size-4" />
+          <span className="font-medium">{status.repo ?? "GitHub"}</span>
+          <span className="flex-1" />
+          <Button variant="ghost" size="icon-xs" onClick={onRefresh} disabled={status.polling} aria-label="Refresh GitHub data now" title="Refresh GitHub data now">
+            <RefreshCw className={cn(status.polling && "animate-spin")} />
+          </Button>
+        </div>
+        {error ? (
+          <div className="rounded-lg border border-warn/30 bg-warn/10 p-2.5 text-xs">
+            <p>{status.error}</p>
+            {ERROR_HINT[status.errorKind ?? ""] ? <p className="mt-1 text-muted-foreground">{ERROR_HINT[status.errorKind ?? ""]}</p> : null}
+            {status.stale && status.lastSuccessAt ? <p className="mt-1 text-muted-foreground">Showing data from {ago(status.lastSuccessAt, now)}.</p> : null}
+          </div>
+        ) : null}
+        <dl className="facts">
+          <dt>Open PRs</dt>
+          <dd>
+            {status.openPrCount}
+            {status.unmatchedOpenPrs.length ? (
+              <>
+                {" · "}
+                <button type="button" className="link" onClick={onShowUnmatched}>
+                  {status.unmatchedOpenPrs.length} without a branch here
+                </button>
+              </>
+            ) : null}
+          </dd>
+          <dt>Updated</dt>
+          <dd>{status.lastSuccessAt ? ago(status.lastSuccessAt, now) + (status.polling ? ", refreshing" : "") : loading ? "loading…" : "never"}</dd>
+          {status.nextPollAt ? (
             <>
-              {" "}
-              (
-              <button type="button" className="link-btn" onClick={onShowUnmatched}>
-                {status.unmatchedOpenPrs.length} without a branch here
-              </button>
-              )
+              <dt>Next poll</dt>
+              <dd>
+                {untilTime(status.nextPollAt, now)}
+                {status.pollReason && status.pollReason !== "normal" ? " (" + status.pollReason + ")" : ""}
+              </dd>
             </>
           ) : null}
-        </span>
-      ) : null}
-      {status.state === "error" ? (
-        <span className="gh-bar-error" title={ERROR_HINT[status.errorKind ?? ""] ?? ""}>
-          {status.error}
-          {status.stale && status.lastSuccessAt ? " Showing data from " + ago(status.lastSuccessAt, now) + "." : ""}
-        </span>
-      ) : null}
-      <span className="pane-spacer" />
-      <span className="gh-bar-fresh" title={pollTitle}>
-        {freshness}
-      </span>
-      <button type="button" className="icon-btn" onClick={onRefresh} disabled={status.polling} title="Refresh GitHub data now">
-        <Icon name="refresh" />
-      </button>
-    </div>
+          {rl ? (
+            <>
+              <dt>Rate limit</dt>
+              <dd>
+                {rl.remaining} of {rl.limit} left, resets {untilTime(rl.resetAt, now)}
+              </dd>
+            </>
+          ) : null}
+        </dl>
+      </PopoverContent>
+    </Popover>
   );
 }

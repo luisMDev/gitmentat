@@ -85,20 +85,6 @@ export function AgentList({ agents, now }: { agents: AgentInfo[]; now: number })
   );
 }
 
-/** Agents section at the top of a branch's detail panel. */
-export function BranchAgents({ branch, now }: { branch: Branch; now: number }) {
-  const agents = branch.annotations.agents ?? [];
-  if (agents.length === 0) return null;
-  return (
-    <section className="gh-section">
-      <h4>
-        Agents <span className="gh-sub">{agents.length}</span>
-      </h4>
-      <AgentList agents={agents} now={now} />
-    </section>
-  );
-}
-
 /** Every agent of the repo, by branch, plus the ones in worktrees with no branch (detached HEAD). */
 export function RepoAgentsDetail({ snapshot, branches, now, onBranch }: { snapshot: RepoSnapshot; branches: Branch[]; now: number; onBranch: (b: Branch) => void }) {
   const withAgents = branches.filter((b) => (b.annotations.agents ?? []).length > 0);
@@ -121,7 +107,7 @@ export function RepoAgentsDetail({ snapshot, branches, now, onBranch }: { snapsh
       {withAgents.map((b) => (
         <section className="gh-section" key={b.key}>
           <h4>
-            <button type="button" className="link-btn ag-branch-link" onClick={() => onBranch(b)}>
+            <button type="button" className="link ag-branch-link" onClick={() => onBranch(b)}>
               {b.presence === "remote" ? b.remotes[0]!.fullName : b.name}
             </button>
           </h4>
