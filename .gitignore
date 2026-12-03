@@ -6,3 +6,6 @@ dist/
 src-tauri/target/
 src-tauri/gen/
 src-tauri/binaries/
+
+# UI review screenshots (before/after), kept locally
+screenshots/

@@ -1,5 +1,10 @@
 {
   "files": [],
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/web/*"]
+    }
+  },
   "references": [
     {
       "path": "./tsconfig.web.json"

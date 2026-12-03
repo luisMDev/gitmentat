@@ -8,7 +8,10 @@
     ],
     "types": [
       "vite/client"
-    ]
+    ],
+    "paths": {
+      "@/*": ["./src/web/*"]
+    }
   },
   "include": [
     "src/web",
