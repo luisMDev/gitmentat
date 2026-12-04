@@ -1,0 +1,191 @@
+import { describe, expect, test } from "bun:test";
+import { computeGraph, type GraphCommit } from "../src/web/graph/lanes.ts";
+import { displayItems, graphNode, rowOfCommit, segmentCommits, syncClasses, type BoundaryReason, type CommitSegment } from "../src/web/graph/segments.ts";
+import { mergedBranchName, rowOwners } from "../src/web/graph/grouping.ts";
+import type { Branch } from "../src/shared/types.ts";
+
+const c = (hash: string, ...parents: string[]): GraphCommit => ({ hash, parents });
+
+/** Compact view: "a" for a boundary commit, "[b c d]" for a run. */
+function shape(segments: CommitSegment[]): string {
+  return segments.map((s) => (s.kind === "commit" ? s.hash : "[" + s.hashes.join(" ") + "]")).join(" ");
+}
+
+/** a linear chain h(n) -> h(n-1) ... -> h1, newest first. */
+function chain(prefix: string, n: number, base?: string): GraphCommit[] {
+  const out: GraphCommit[] = [];
+  for (let i = n; i >= 1; i--) out.push(c(prefix + i, ...(i > 1 ? [prefix + (i - 1)] : base ? [base] : [])));
+  return out;
+}
+
+describe("segmentCommits", () => {
+  test("empty input", () => {
+    expect(segmentCommits([]).segments).toEqual([]);
+  });
+
+  test("a linear history groups everything between the tip and the root", () => {
+    const s = segmentCommits(chain("a", 6));
+    expect(shape(s.segments)).toBe("a6 [a5 a4 a3 a2] a1");
+    expect(s.reasons.get("a6")).toEqual(["tip"]);
+    expect(s.reasons.get("a1")).toEqual(["root"]);
+    expect(s.runOf.get("a3")).toBe("a5");
+  });
+
+  test("a single plain commit between boundaries stays a commit", () => {
+    expect(shape(segmentCommits(chain("a", 3)).segments)).toBe("a3 a2 a1");
+  });
+
+  test("minRun keeps short runs as single commits", () => {
+    const commits = chain("a", 5);
+    expect(shape(segmentCommits(commits, { minRun: 4 }).segments)).toBe("a5 a4 a3 a2 a1");
+    expect(shape(segmentCommits(commits, { minRun: 3 }).segments)).toBe("a5 [a4 a3 a2] a1");
+    expect(shape(segmentCommits(chain("a", 3), { minRun: 1 }).segments)).toBe("a3 [a2] a1");
+  });
+
+  test("refs, tags, HEAD and worktree commits split a run", () => {
+    const marks = new Map<string, BoundaryReason[]>([
+      ["a7", ["tag"]],
+      ["a4", ["head", "worktree"]],
+    ]);
+    const s = segmentCommits(chain("a", 10), { marks });
+    expect(shape(s.segments)).toBe("a10 [a9 a8] a7 [a6 a5] a4 [a3 a2] a1");
+    expect(s.reasons.get("a4")).toEqual(["head", "worktree"]);
+  });
+
+  test("marks for commits that are not loaded are ignored", () => {
+    const s = segmentCommits(chain("a", 4), { marks: new Map([["zz", ["ref"]]]) });
+    expect(shape(s.segments)).toBe("a4 [a3 a2] a1");
+  });
+
+  test("a failing CI commit is a boundary", () => {
+    const s = segmentCommits(chain("a", 6), { marks: new Map([["a3", ["ci"]]]) });
+    expect(shape(s.segments)).toBe("a6 [a5 a4] a3 a2 a1");
+  });
+
+  test("merge commits and fork points are boundaries", () => {
+    // main: m5 (merge of f3) -> m4 -> m3 -> m2 (fork) -> m1
+    // feature: f3 -> f2 -> f1 -> m2
+    const commits = [c("m5", "m4", "f3"), c("f3", "f2"), c("m4", "m3"), c("f2", "f1"), c("m3", "m2"), c("f1", "m2"), c("m2", "m1"), c("m1")];
+    const s = segmentCommits(commits);
+    expect(s.reasons.get("m5")).toContain("merge");
+    expect(s.reasons.get("m2")).toContain("fork");
+    // f3 is the second parent of the merge: still the top of its run.
+    expect(shape(s.segments)).toBe("m5 [f3 f2 f1] [m4 m3] m2 m1");
+  });
+
+  test("runs on two lanes at once group independently, even when interleaved", () => {
+    // Two branches from base b, commits interleaved by date.
+    const commits = [c("x4", "x3"), c("y4", "y3"), c("x3", "x2"), c("y3", "y2"), c("x2", "x1"), c("y2", "y1"), c("x1", "b"), c("y1", "b"), c("b")];
+    const s = segmentCommits(commits);
+    expect(shape(s.segments)).toBe("x4 y4 [x3 x2 x1] [y3 y2 y1] b");
+    // The grouped list is still topologically ordered and draws the same two lanes.
+    const items = displayItems(s, commits, () => false);
+    const nodes = items.map(graphNode);
+    expect(nodes.map((n) => n.hash)).toEqual(["x4", "y4", "x3", "y3", "b"]);
+    expect(nodes[2]!.parents).toEqual(["b"]);
+    const g = computeGraph(nodes);
+    expect(g.width).toBe(2);
+    expect(g.rows[2]!.col).toBe(g.rows[0]!.col);
+    expect(g.rows[3]!.col).toBe(g.rows[1]!.col);
+    expect(g.rows[2]!.color).toBe(g.rows[0]!.color);
+  });
+
+  test("the local / remote class splits runs (unpushed commits never hide among pushed ones)", () => {
+    // a8 is the local tip, a5 the remote tip: a8..a6 are unpushed.
+    const commits = chain("a", 8);
+    const cls = syncClasses(commits, ["a8"], ["a5"]);
+    expect(cls.get("a7")).toBe("unpushed");
+    expect(cls.get("a5")).toBe("synced");
+    const s = segmentCommits(commits, { classOf: (h) => cls.get(h), marks: new Map([["a5", ["ref"]]]) });
+    expect(shape(s.segments)).toBe("a8 [a7 a6] a5 [a4 a3 a2] a1");
+    // Without the ref on a5 the class still splits the run.
+    const bare = segmentCommits(commits, { classOf: (h) => cls.get(h) });
+    expect(shape(bare.segments)).toBe("a8 [a7 a6] [a5 a4 a3 a2] a1");
+  });
+
+  test("remote-only commits (behind) are their own class", () => {
+    const commits = chain("a", 5);
+    const cls = syncClasses(commits, ["a3"], ["a5"]);
+    expect(cls.get("a5")).toBe("remote");
+    expect(cls.get("a3")).toBe("synced");
+  });
+});
+
+describe("displayItems", () => {
+  const commits = chain("a", 8);
+  const seg = segmentCommits(commits);
+
+  test("collapsed and expanded runs", () => {
+    const collapsed = displayItems(seg, commits, () => false);
+    expect(collapsed.map((i) => i.kind)).toEqual(["commit", "run", "commit"]);
+    const expanded = displayItems(seg, commits, () => true);
+    expect(expanded.map((i) => (i.kind === "commit" ? i.commit.hash : "run"))).toEqual(commits.map((x) => x.hash));
+    const second = expanded[2]!;
+    expect(second.kind === "commit" && second.run).toEqual({ id: "a7", index: 1, size: 6 });
+  });
+
+  test("split keeps the newest commits of a run visible", () => {
+    const items = displayItems(seg, commits, () => false, () => 2);
+    expect(items.map((i) => (i.kind === "commit" ? i.commit.hash : "[" + i.commits.map((x) => x.hash).join(" ") + "]"))).toEqual([
+      "a8",
+      "a7",
+      "a6",
+      "[a5 a4 a3 a2]",
+      "a1",
+    ]);
+    // The partial run's node starts at its first hidden commit.
+    expect(graphNode(items[3]!)).toEqual({ hash: "a5", parents: ["a1"] });
+  });
+
+  test("rows above a toggled run do not change", () => {
+    const before = computeGraph(displayItems(seg, commits, () => false).map(graphNode));
+    const after = computeGraph(displayItems(seg, commits, () => true).map(graphNode));
+    expect(after.rows[0]).toEqual(before.rows[0]!);
+  });
+
+  test("rowOfCommit maps grouped commits to their run's row", () => {
+    const rows = rowOfCommit(displayItems(seg, commits, () => false));
+    expect(rows.get("a8")).toBe(0);
+    expect(rows.get("a4")).toBe(1);
+    expect(rows.get("a1")).toBe(2);
+  });
+});
+
+describe("mergedBranchName", () => {
+  test("reads the branch from git and GitHub merge subjects", () => {
+    expect(mergedBranchName("Merge branch 'feat/login' into develop")).toBe("feat/login");
+    expect(mergedBranchName("Merge branch 'main'")).toBe("main");
+    expect(mergedBranchName("Merge pull request #12 from org/feat/x")).toBe("org/feat/x");
+    expect(mergedBranchName("fix: crash")).toBeNull();
+  });
+});
+
+describe("rowOwners", () => {
+  const branch = (name: string, local: string | null, remote: string | null = null): Branch => ({
+    key: local ? "refs/heads/" + name : "refs/remotes/origin/" + name,
+    name,
+    local: local ? { name, hash: local, upstream: null, ahead: null, behind: null, upstreamGone: false, worktreePath: null } : null,
+    remotes: remote ? [{ remote: "origin", name, fullName: "origin/" + name, hash: remote }] : [],
+    presence: local && remote ? "both" : local ? "local" : "remote",
+    tipHash: local ?? remote!,
+    isDefault: false,
+    vsDefault: null,
+    mergedIntoDefault: false,
+    annotations: {},
+  });
+
+  test("a row belongs to the nearest tip above it on its lane", () => {
+    // feature f2 -> f1 -> m2 ; main m3 -> m2 -> m1. "dev" points at f1, inside feature's lane.
+    const commits = [c("f2", "f1"), c("m3", "m2"), c("f1", "m2"), c("m2", "m1"), c("m1")];
+    const layout = computeGraph(commits);
+    const owners = rowOwners(layout, (i) => [commits[i]!.hash], [branch("feature", "f2"), branch("main", "m3"), branch("dev", "f1")], () => 0);
+    expect(owners.map((b) => b?.name ?? null)).toEqual(["feature", "main", "dev", "dev", "dev"]);
+  });
+
+  test("local branches win over remote-only ones at the same commit", () => {
+    const commits = chain("a", 3);
+    const layout = computeGraph(commits);
+    const owners = rowOwners(layout, (i) => [commits[i]!.hash], [branch("remote-x", null, "a3"), branch("local-y", "a3")], () => 0);
+    expect(owners[2]?.name).toBe("local-y");
+  });
+});
