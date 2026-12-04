@@ -1,8 +1,12 @@
 import { useCallback, useMemo, useState } from "react";
 import { ChevronRight, Download, EllipsisVertical, ExternalLink as ExternalIcon, EyeOff, RefreshCw, Trash2, X } from "lucide-react";
-import type { Branch, GithubRepoStatus, RepoEntry, RepoSnapshot, RepoSyncState } from "../../shared/types.ts";
+import type { Branch, Commit, GithubRepoStatus, RepoEntry, RepoSnapshot, RepoSyncState } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { computeGraph } from "../graph/lanes.ts";
+import { displayItems, graphNode, rowOfCommit, segmentCommits, type BoundaryReason, type DisplayItem } from "../graph/segments.ts";
+import { boundaryMarks, rowOwners, snapshotSyncClasses } from "../graph/grouping.ts";
+import { useGraphView, type GraphMode } from "../graphMode.ts";
+import { TimelineGraph } from "./TimelineGraph.tsx";
 import { lanePaint, roleLanes } from "../graph/roleLanes.ts";
 import { keyRefs, pinRoleBranches, roleOfBranch, ROLE_META, ROLE_ORDER, tagRole, type KeyRef, type RefRole } from "../roles.ts";
 import { createViewportStore } from "../viewport.ts";
@@ -31,6 +35,20 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
 
 const LOAD_MORE_STEP = 400;
+const DAY = 86_400;
+const EMPTY_REASONS = new Map<string, BoundaryReason[]>();
+
+/**
+ * Default expansion of a run per layout. "recent" keeps runs from the last
+ * 3 days open, shows the newest 2 commits of runs from the last 2 weeks and
+ * folds older runs away; the other layouts start with every run collapsed.
+ */
+function runPolicy(mode: GraphMode, nowSec: number) {
+  return {
+    expanded: (newest: Commit) => mode === "recent" && newest.authorTime > nowSec - 3 * DAY,
+    split: (newest: Commit) => (mode === "recent" && newest.authorTime > nowSec - 14 * DAY ? 2 : 0),
+  };
+}
 
 /** Short fetch state for the header ("2m ago"); the full sentence is in the tooltip. */
 function FetchStatus({ sync, now, onFetch }: { sync: RepoSyncState | undefined; now: number; onFetch: () => void }) {
@@ -160,8 +178,54 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
     }
     return rank;
   }, [snapshot, roles]);
-  const layout = useMemo(() => computeGraph(snapshot?.commits ?? [], { tipRank }), [snapshot?.commits, tipRank]);
-  const rowIndex = useMemo(() => new Map((snapshot?.commits ?? []).map((c, i) => [c.hash, i])), [snapshot?.commits]);
+
+  // Grouping of linear runs (prototype layouts). The classic layout keeps one row per commit.
+  const { mode, messages } = useGraphView();
+  const grouped = mode !== "classic";
+  const syncClass = useMemo(() => (snapshot ? snapshotSyncClasses(snapshot) : new Map()), [snapshot]);
+  const segmentation = useMemo(() => {
+    if (!snapshot || !grouped) return null;
+    return segmentCommits(snapshot.commits, {
+      marks: boundaryMarks(snapshot),
+      classOf: (h) => syncClass.get(h),
+      minRun: mode === "metro" ? 1 : 2,
+    });
+  }, [snapshot, grouped, mode, syncClass]);
+  const [runOverrides, setRunOverrides] = useState<{ mode: GraphMode; all: boolean | null; byId: ReadonlyMap<string, boolean> }>({
+    mode,
+    all: null,
+    byId: new Map(),
+  });
+  const overrides = runOverrides.mode === mode ? runOverrides : { mode, all: null, byId: new Map<string, boolean>() };
+  // Rounded to the hour so the rows do not re-group every few seconds.
+  const today = Math.floor(now / 1000 / 3600) * 3600;
+  const items = useMemo<DisplayItem<Commit>[]>(() => {
+    const commits = snapshot?.commits ?? [];
+    if (!segmentation) return commits.map((commit) => ({ kind: "commit", commit, run: null }));
+    const byHash = new Map(commits.map((c) => [c.hash, c]));
+    const policy = runPolicy(mode, today);
+    return displayItems(
+      segmentation,
+      commits,
+      (id) => overrides.byId.get(id) ?? overrides.all ?? policy.expanded(byHash.get(id)!),
+      (id) => policy.split(byHash.get(id)!),
+    );
+  }, [snapshot?.commits, segmentation, overrides, mode, today]);
+  const runCount = segmentation ? segmentation.segments.filter((s) => s.kind === "run").length : 0;
+  const allExpanded = runCount > 0 && items.every((it) => it.kind === "commit");
+  const toggleRun = useCallback(
+    (id: string) => {
+      const shownAsRun = items.some((it) => it.kind === "run" && it.id === id);
+      const byId = new Map(overrides.byId);
+      byId.set(id, shownAsRun);
+      setRunOverrides({ mode, all: overrides.all, byId });
+    },
+    [items, overrides, mode],
+  );
+  const setAllRuns = useCallback((expanded: boolean) => setRunOverrides({ mode, all: expanded, byId: new Map() }), [mode]);
+
+  const layout = useMemo(() => computeGraph(items.map(graphNode), { tipRank }), [items, tipRank]);
+  const rowIndex = useMemo(() => rowOfCommit(items), [items]);
   const roleOf = useCallback((b: Branch) => roles.get(b.key) ?? null, [roles]);
   const landmarks = useMemo(() => (snapshot ? keyRefs(snapshot) : []), [snapshot]);
   const { paint, markers, rail } = useMemo(() => {
@@ -188,6 +252,14 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
     }
     return { paint: lanePaint(roleLanes(layout, tips)), markers, rail };
   }, [snapshot, roles, rowIndex, layout, landmarks]);
+  const owners = useMemo(
+    () =>
+      rowOwners(layout, (i) => { const it = items[i]!; return it.kind === "commit" ? [it.commit.hash] : []; }, snapshot?.branches ?? [], (b) => {
+        const role = roles.get(b.key);
+        return role ? ROLE_ORDER.indexOf(role) : ROLE_ORDER.length;
+      }),
+    [layout, items, snapshot, roles],
+  );
 
   const loadingMore = requestedLimit !== null && (snapshot?.commitLimit ?? 0) < requestedLimit;
 
@@ -431,8 +503,36 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
                 ) : null}
               </CollapsibleContent>
             </Collapsible>
+            {mode === "timeline" ? (
+              <TimelineGraph
+                snapshot={snapshot}
+                items={items}
+                layout={layout}
+                paint={paint}
+                markers={markers}
+                syncClass={syncClass}
+                owners={owners}
+                focus={focus}
+                rowIndex={rowIndex}
+                runCount={runCount}
+                allExpanded={allExpanded}
+                onToggleRun={toggleRun}
+                onSetAll={setAllRuns}
+                now={now}
+              />
+            ) : (
             <CommitGraph
               snapshot={snapshot}
+              items={items}
+              mode={mode}
+              messages={messages}
+              syncClass={syncClass}
+              owners={owners}
+              runCount={runCount}
+              reasons={segmentation?.reasons ?? EMPTY_REASONS}
+              allExpanded={allExpanded}
+              onToggleRun={toggleRun}
+              onSetAll={setAllRuns}
               layout={layout}
               now={now}
               focus={focus}
@@ -445,6 +545,7 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
               viewport={viewport}
               onFocus={(hash) => setFocus({ hash, nonce: Date.now() })}
             />
+            )}
           </>
         )}
         {detail ? (

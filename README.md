@@ -114,6 +114,44 @@ tag are (distance from main, CI state, above / in / below the current view);
 clicking one scrolls the graph to it. A rail on the graph's right edge marks
 their position in the loaded history.
 
+## Grouped commits (prototype)
+
+The graph can group linear runs of commits into one row. Pick a layout in
+Settings > "Graph layout (prototype)" (stored in localStorage): "Off" is the
+classic one-row-per-commit graph; A to F are six presentations of the same
+grouping. Grouped layouts show branch names, roles, local / remote state, CI
+and agents but hide commit messages, authors and dates; they show on hover, on
+a clicked commit, inside an expanded run, or always with "With messages".
+
+`segmentCommits` (`src/web/graph/segments.ts`) decides what is grouped. A
+commit stays on its own row when it is a merge, a fork point, a root, a branch
+tip, has a local or remote branch, a tag, is HEAD or a worktree's commit, or is
+the commit of failing checks. A run is a chain of the other commits, each the
+only parent of the previous one, and never mixes local-only, remote-only and
+pushed commits. A collapsed run is one node with its oldest commit's parents,
+so the lanes stay continuous and keep their colors.
+
+| Layout | Collapsed run |
+| --- | --- |
+| A · Count bubble | A larger node with the commit count. |
+| B · Summary row | Stacked dots; "12 commits · 3 authors · 3w → 2w". |
+| C · Branch segments | A metro capsule; the row names its branch, with local / remote state, CI and agents. Every plain stretch is grouped, even one commit. |
+| D · Recent first | Runs from the last 3 days open, the newest 2 commits of runs from the last 2 weeks shown, older runs folded into "··· N older commits on x". |
+| E · Compact density | A short row whose height grows with log(count), with tick marks. |
+| F · Timeline | Horizontal swimlanes, newest on the right; runs are bars. |
+
+Click a run (or Enter / Space on it) to expand it; the "−N" chip on its first
+commit collapses it. Rows above the run do not move.
+
+Screenshots use a throwaway repo and fake CI / agent data:
+
+```sh
+bun scripts/demo/make-demo-repo.ts /tmp/gat-demo
+echo '{"version":1,"repos":[{"path":"/tmp/gat-demo/repo"}]}' > /tmp/gat-demo/config.json
+GIT_AGENT_TREE_CONFIG=/tmp/gat-demo/config.json GAT_PORT=4417 bun scripts/demo/demo-server.ts &
+GAT_PORT=4417 GAT_WEB_PORT=5417 bunx vite
+```
+
 ## How it works
 
 ```

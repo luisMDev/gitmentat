@@ -3,6 +3,7 @@ import { GitBranch, Monitor, Moon, Plus, Settings2, Sun } from "lucide-react";
 import type { RepoEntry, RepoSyncState, Settings } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { useTheme, type ThemeChoice } from "../theme.ts";
+import { GRAPH_MODES, setGraphMessages, setGraphMode, useGraphView, type GraphMode } from "../graphMode.ts";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./ui/button.tsx";
 import { Input } from "./ui/input.tsx";
@@ -101,6 +102,7 @@ const THEMES: { value: ThemeChoice; label: string; icon: typeof Sun }[] = [
 
 function SettingsPopover({ settings }: { settings: Settings | null }) {
   const [theme, setTheme] = useTheme();
+  const view = useGraphView();
   const interval = settings?.fetchIntervalSec ?? 60;
   const options = FETCH_OPTIONS.some((o) => o.value === interval)
     ? FETCH_OPTIONS
@@ -138,6 +140,41 @@ function SettingsPopover({ settings }: { settings: Settings | null }) {
               ))}
             </SelectContent>
           </Select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs font-medium text-muted-foreground" htmlFor="gat-graph-mode">
+            Graph layout (prototype)
+          </label>
+          <Select value={view.mode} onValueChange={(v) => setGraphMode(v as GraphMode)}>
+            <SelectTrigger id="gat-graph-mode" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {GRAPH_MODES.map((m) => (
+                <SelectItem key={m.value} value={m.value}>
+                  {m.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">{GRAPH_MODES.find((m) => m.value === view.mode)?.hint}</p>
+          {view.mode !== "classic" && view.mode !== "timeline" ? (
+            <ToggleGroup
+              type="single"
+              variant="outline"
+              value={view.messages ? "on" : "off"}
+              onValueChange={(v) => v && setGraphMessages(v === "on")}
+              className="w-full"
+              aria-label="Commit messages"
+            >
+              <ToggleGroupItem value="off" className="flex-1">
+                Branches only
+              </ToggleGroupItem>
+              <ToggleGroupItem value="on" className="flex-1">
+                With messages
+              </ToggleGroupItem>
+            </ToggleGroup>
+          ) : null}
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-xs font-medium text-muted-foreground">Appearance</span>

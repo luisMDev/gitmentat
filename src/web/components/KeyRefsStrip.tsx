@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, Check, X } from "lucide-react";
+import { useMemo } from "react";
 import type { RepoSnapshot } from "../../shared/types.ts";
 import { relativeTime, shortHash } from "../format.ts";
 import { ROLE_META, type KeyRef } from "../roles.ts";
@@ -80,7 +81,8 @@ export function KeyRefsStrip({ snapshot, refs, rowIndex, viewport, now, onSelect
   const visible = useVisibleRows(viewport);
   if (refs.length === 0) return null;
   const defaultName = snapshot.defaultBranch?.name ?? null;
-  const commitTime = (hash: string) => snapshot.commits[rowIndex.get(hash) ?? -1]?.commitTime;
+  const times = useMemo(() => new Map(snapshot.commits.map((c) => [c.hash, c.commitTime])), [snapshot.commits]);
+  const commitTime = (hash: string) => times.get(hash);
   return (
     <nav className="keyrefs" aria-label="Key branches and versions">
       {refs.map((r) => {
