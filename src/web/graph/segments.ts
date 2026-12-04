@@ -1,4 +1,4 @@
-// Grouping of linear runs of commits, shared by every grouped graph layout.
+// Grouping of linear runs of commits into branch segments for the grouped graph.
 //
 // A commit is a *boundary* when it must stay visible on its own: merges, fork
 // points, commits with a ref or tag, HEAD, a worktree's commit, a commit with
@@ -124,11 +124,8 @@ export type DisplayItem<C extends GraphCommit> =
   | {
       kind: "commit";
       commit: C;
-      /**
-       * Set when the commit belongs to a run shown commit by commit: an
-       * expanded run, or the newest commits kept visible above a split run (`lead`).
-       */
-      run: { id: string; index: number; size: number; lead?: boolean } | null;
+      /** Set when the commit belongs to an expanded run (shown commit by commit). */
+      run: { id: string; index: number; size: number } | null;
     }
   | {
       kind: "run";
@@ -137,17 +134,8 @@ export type DisplayItem<C extends GraphCommit> =
       commits: C[];
     };
 
-/**
- * Display rows for a segmentation. `expanded(id)` says whether a run is shown
- * commit by commit; `split(id, size)` may keep the newest few commits of a
- * collapsed run visible and group only the rest (0 = group all of it).
- */
-export function displayItems<C extends GraphCommit>(
-  seg: Segmentation,
-  commits: readonly C[],
-  expanded: (id: string) => boolean,
-  split: (id: string, size: number) => number = () => 0,
-): DisplayItem<C>[] {
+/** Display rows for a segmentation. `expanded(id)` says whether a run is shown commit by commit. */
+export function displayItems<C extends GraphCommit>(seg: Segmentation, commits: readonly C[], expanded: (id: string) => boolean): DisplayItem<C>[] {
   const byHash = new Map(commits.map((c) => [c.hash, c]));
   const out: DisplayItem<C>[] = [];
   for (const s of seg.segments) {
@@ -160,9 +148,7 @@ export function displayItems<C extends GraphCommit>(
       cs.forEach((c, index) => out.push({ kind: "commit", commit: c, run: { id: s.id, index, size: cs.length } }));
       continue;
     }
-    const keep = Math.min(Math.max(0, split(s.id, cs.length)), cs.length - 2);
-    for (let i = 0; i < keep; i++) out.push({ kind: "commit", commit: cs[i]!, run: { id: s.id, index: i, size: cs.length, lead: true } });
-    out.push({ kind: "run", id: s.id, commits: cs.slice(Math.max(0, keep)) });
+    out.push({ kind: "run", id: s.id, commits: cs });
   }
   return out;
 }

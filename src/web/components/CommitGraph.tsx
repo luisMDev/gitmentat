@@ -5,14 +5,12 @@ import type { GraphLayout } from "../graph/lanes.ts";
 import { roleColor, type LanePaint } from "../graph/roleLanes.ts";
 import type { BoundaryReason, DisplayItem, SyncClass } from "../graph/segments.ts";
 import { mergedBranchName } from "../graph/grouping.ts";
-import type { GraphMode } from "../graphMode.ts";
 import type { RefRole } from "../roles.ts";
 import type { ViewportStore } from "../viewport.ts";
 import { fullDate, relativeTime, shortHash } from "../format.ts";
 import { labelText, labelsByCommit } from "../model.ts";
-import { GraphCell, LANE_WIDTH, ROW_HEIGHT, graphWidth, type CommitMarker, type RunNode } from "./GraphCell.tsx";
+import { GraphCell, LANE_WIDTH, ROW_HEIGHT, graphWidth, type CommitMarker } from "./GraphCell.tsx";
 import { RefLabel } from "./RefLabel.tsx";
-import { BranchAnnotationsSlot } from "./BranchAnnotationsSlot.tsx";
 import { Icon } from "./Icon.tsx";
 import { Button } from "./ui/button.tsx";
 import { cn } from "../lib/utils.ts";
@@ -20,7 +18,7 @@ import { cn } from "../lib/utils.ts";
 /** Widest graph drawn; lanes beyond this are clipped. */
 const MAX_COLUMNS = 14;
 const MAX_LABELS = 3;
-/** Grouped layouts hide messages, so labels get more room. */
+/** The grouped graph hides messages, so labels get more room. */
 const MAX_LABELS_COMPACT = 5;
 const OVERSCAN = 12;
 
@@ -41,7 +39,7 @@ export interface RailMark {
 
 interface Props {
   snapshot: RepoSnapshot;
-  /** Display rows: commits and collapsed runs (one commit per row in the classic layout). */
+  /** Display rows: commits and collapsed runs (one commit per row in the classic graph). */
   items: readonly DisplayItem<Commit>[];
   layout: GraphLayout;
   now: number;
@@ -55,49 +53,19 @@ interface Props {
   rowIndex: ReadonlyMap<string, number>;
   viewport: ViewportStore;
   onFocus: (hash: string) => void;
-  mode: GraphMode;
-  /** Show messages, authors and dates on every row. */
+  /** Branch segments (linear runs grouped); false for the classic graph. */
+  grouped: boolean;
+  /** Show messages, authors and dates on every row of the grouped graph. */
   messages: boolean;
   syncClass: ReadonlyMap<string, SyncClass>;
   /** Branch each display row belongs to (nearest tip above on its lane). */
   owners: readonly (Branch | null)[];
   runCount: number;
-  /** Why each boundary commit stays visible (grouped layouts only). */
+  /** Why each boundary commit stays visible (grouped graph only). */
   reasons: ReadonlyMap<string, readonly BoundaryReason[]>;
   onToggleRun: (id: string) => void;
   onSetAll: (expanded: boolean) => void;
   allExpanded: boolean;
-}
-
-/** Row height of a display item; collapsed runs may be shorter or taller than a commit. */
-export function itemHeight(item: DisplayItem<Commit>, mode: GraphMode): number {
-  if (item.kind === "commit") return ROW_HEIGHT;
-  if (mode === "recent") return 22;
-  if (mode === "density") return Math.round(Math.min(40, 6 + 5 * Math.log2(item.commits.length)));
-  return ROW_HEIGHT;
-}
-
-function runNode(mode: GraphMode, count: number, unpushed: boolean): RunNode {
-  switch (mode) {
-    case "summary":
-      return { kind: "stack", unpushed };
-    case "metro":
-      return { kind: "capsule", unpushed };
-    case "recent":
-      return { kind: "fold" };
-    case "density":
-      return { kind: "ticks", count, unpushed };
-    default:
-      return { kind: "bubble", count, unpushed };
-  }
-}
-
-function span(commits: readonly Commit[], now: number): string {
-  const newest = commits[0]!.authorTime * 1000;
-  const oldest = commits[commits.length - 1]!.authorTime * 1000;
-  const a = relativeTime(oldest, now);
-  const b = relativeTime(newest, now);
-  return a === b ? b : a + " → " + b;
 }
 
 function plural(n: number, word: string): string {
@@ -141,33 +109,18 @@ function SyncTag({ cls }: { cls: SyncClass | undefined }) {
 
 export function CommitGraph(props: Props) {
   const { snapshot, items, layout, now, focus, onLoadMore, loadingMore, paint, markers, rail, rowIndex, viewport, onFocus } = props;
-  const { mode, messages, syncClass, owners, runCount, reasons, onToggleRun, onSetAll, allExpanded } = props;
+  const { grouped, messages, syncClass, owners, runCount, reasons, onToggleRun, onSetAll, allExpanded } = props;
   const labels = useMemo(() => labelsByCommit(snapshot), [snapshot]);
   const columns = Math.min(layout.width, MAX_COLUMNS);
   const gw = graphWidth(columns);
-  const grouped = mode !== "classic";
   const compact = grouped && !messages;
 
-  // Cumulative row offsets: rows can have different heights in grouped layouts.
-  const offsets = useMemo(() => {
-    const out = new Array<number>(items.length + 1);
-    out[0] = 0;
-    items.forEach((it, i) => (out[i + 1] = out[i]! + itemHeight(it, mode)));
-    return out;
-  }, [items, mode]);
+  // Every row, commit or collapsed run, has the same height.
   const total = items.length;
-  const totalPx = offsets[total]!;
+  const totalPx = total * ROW_HEIGHT;
+  const offset = (row: number) => row * ROW_HEIGHT;
   /** First row whose bottom edge is below `px`. */
-  const rowAt = (px: number) => {
-    let lo = 0;
-    let hi = total;
-    while (lo < hi) {
-      const m = (lo + hi) >> 1;
-      if (offsets[m + 1]! <= px) lo = m + 1;
-      else hi = m;
-    }
-    return lo;
-  };
+  const rowAt = (px: number) => Math.min(total, Math.max(0, Math.floor(px / ROW_HEIGHT)));
 
   const scroller = useRef<HTMLDivElement>(null);
   const [scrollTop, setScrollTop] = useState(0);
@@ -189,7 +142,7 @@ export function CommitGraph(props: Props) {
     const idx = rowIndex.get(focus.hash);
     const el = scroller.current;
     if (idx === undefined || !el) return;
-    el.scrollTo({ top: Math.max(0, offsets[idx]! - el.clientHeight / 3), behavior: "smooth" });
+    el.scrollTo({ top: Math.max(0, offset(idx) - el.clientHeight / 3), behavior: "smooth" });
     setFlash(focus.hash);
     const t = setTimeout(() => setFlash(null), 1600);
     return () => clearTimeout(t);
@@ -203,7 +156,7 @@ export function CommitGraph(props: Props) {
   const keep = (hash: string) => {
     const el = scroller.current;
     const row = rowIndex.get(hash);
-    if (el && row !== undefined) anchor.current = { hash, delta: offsets[row]! - el.scrollTop };
+    if (el && row !== undefined) anchor.current = { hash, delta: offset(row) - el.scrollTop };
   };
   useLayoutEffect(() => {
     const a = anchor.current;
@@ -212,9 +165,9 @@ export function CommitGraph(props: Props) {
     if (!a || !el) return;
     const row = rowIndex.get(a.hash);
     if (row === undefined) return;
-    el.scrollTop = Math.max(0, offsets[row]! - a.delta);
+    el.scrollTop = Math.max(0, offset(row) - a.delta);
     setScrollTop(el.scrollTop);
-  }, [offsets, rowIndex]);
+  }, [totalPx, rowIndex]);
 
   const toggle = (id: string) => {
     keep(id);
@@ -237,26 +190,29 @@ export function CommitGraph(props: Props) {
     viewport.set({ first: visFirst, last: visLast });
   }, [viewport, visFirst, visLast]);
 
-  // Metro layout: branch annotations (CI, agents) only on the first run below each branch's tip.
-  const annotatedRun = useMemo(() => {
-    const seen = new Set<string>();
-    const out = new Set<string>();
+  // Name of a lane opened by a merge commit ("Merge branch 'feat/x'"), for
+  // segments of branches whose ref is gone: only lanes the merge allocates.
+  const mergedLane = useMemo(() => {
+    const out = new Map<number, string>();
     items.forEach((it, i) => {
-      const owner = owners[i];
-      if (it.kind !== "run" || !owner || seen.has(owner.key)) return;
-      seen.add(owner.key);
-      out.add(it.id);
+      if (it.kind !== "commit" || it.commit.parents.length < 2) return;
+      const name = mergedBranchName(it.commit.subject);
+      const row = layout.rows[i];
+      if (!name || !row) return;
+      for (const s of row.bottom) {
+        const opened = s.from === row.col && s.to !== row.col && !row.bottom.some((b) => b.from === s.to && b.to === s.to);
+        if (opened && !out.has(s.color)) out.set(s.color, name);
+      }
     });
     return out;
-  }, [items, owners]);
+  }, [items, layout]);
 
   const rows: ReactNode[] = [];
   for (let i = first; i < last; i++) {
     const item = items[i]!;
     const row = layout.rows[i]!;
     const color = paint.color(row.color);
-    const h = itemHeight(item, mode);
-    const style = { transform: "translateY(" + offsets[i] + "px)", height: h };
+    const style = { transform: "translateY(" + offset(i) + "px)" };
 
     if (item.kind === "run") {
       const n = item.commits.length;
@@ -268,64 +224,27 @@ export function CommitGraph(props: Props) {
           toggle(item.id);
         }
       };
-      let body: ReactNode;
-      if (mode === "summary") {
-        const authors = new Set(item.commits.map((c) => c.author)).size;
-        body = (
-          <>
-            <span className="run-text">
-              <strong>{plural(n, "commit")}</strong> · {plural(authors, "author")} · {span(item.commits, now)}
-            </span>
-            <SyncTag cls={cls} />
-          </>
-        );
-      } else if (mode === "metro") {
-        body = (
-          <>
+      // Branch annotations (CI, agents) stay on the branch's tip label only.
+      const merged = owner ? null : (mergedLane.get(row.color) ?? null);
+      const body = (
+        <>
+          {owner ? (
             <span className="run-owner" style={{ color }}>
-              {owner ? owner.name : "unnamed line"}
+              {owner.name}
             </span>
-            <span className="run-text">{plural(n, "commit")}</span>
-            <SyncTag cls={cls} />
-            {owner && annotatedRun.has(item.id) ? <BranchAnnotationsSlot branch={owner} placement="label" /> : null}
-          </>
-        );
-      } else if (mode === "recent") {
-        body = (
-          <>
-            <span className="run-text">
-              ··· {plural(n, "older commit")}
-              {owner ? (
-                <>
-                  {" "}
-                  on <span style={{ color }}>{owner.name}</span>
-                </>
-              ) : null}
+          ) : merged ? (
+            <span className="run-owner is-merged" style={{ color }} title={"Merged from " + merged + " (no branch points here any more)"}>
+              {merged}
             </span>
-            <SyncTag cls={cls} />
-          </>
-        );
-      } else if (mode === "density") {
-        body = (
-          <>
-            <span className="run-count" style={{ color }}>
-              {n}
-            </span>
-            {cls === "unpushed" || cls === "remote" ? <SyncTag cls={cls} /> : null}
-          </>
-        );
-      } else {
-        body = (
-          <>
-            <span className="run-text">{plural(n, "commit")}</span>
-            <SyncTag cls={cls} />
-          </>
-        );
-      }
+          ) : null}
+          <span className="run-text">{plural(n, "commit")}</span>
+          <SyncTag cls={cls} />
+        </>
+      );
       rows.push(
         <div
           key={"run:" + item.id}
-          className={cn("commit-row is-run", "run-" + mode, compact && "is-compact")}
+          className={cn("commit-row is-run", compact && "is-compact")}
           style={style}
           role="button"
           tabIndex={0}
@@ -335,11 +254,11 @@ export function CommitGraph(props: Props) {
           onClick={() => toggle(item.id)}
           onKeyDown={onKey}
         >
-          <GraphCell row={row} columns={columns} isHead={false} paint={paint} marker={null} run={runNode(mode, n, cls === "unpushed")} height={h} />
+          <GraphCell row={row} columns={columns} isHead={false} paint={paint} marker={null} run={{ unpushed: cls === "unpushed" }} />
           <div className="commit-main">{body}</div>
           {compact ? null : (
             <>
-              <span className="commit-author">{mode === "summary" ? "" : item.commits[0]!.author}</span>
+              <span className="commit-author">{item.commits[0]!.author}</span>
               <span className="commit-date">{relativeTime(item.commits[0]!.authorTime * 1000, now)}</span>
               <span className="commit-hash">{shortHash(item.commits[0]!.hash)}</span>
             </>
@@ -367,7 +286,6 @@ export function CommitGraph(props: Props) {
           inRun && "in-run",
           inRun && inRun.index === 0 && "is-run-start",
           inRun && inRun.index === inRun.size - 1 && "is-run-end",
-          inRun?.lead && "is-lead",
           isSel && "is-selected",
         )}
         style={style}
@@ -376,7 +294,7 @@ export function CommitGraph(props: Props) {
       >
         <GraphCell row={row} columns={columns} isHead={c.hash === headHash} paint={paint} marker={markers.get(c.hash) ?? null} />
         <div className="commit-main">
-          {inRun && inRun.index === 0 && !inRun.lead ? (
+          {inRun && inRun.index === 0 ? (
             <button
               type="button"
               className="run-collapse"
@@ -432,7 +350,7 @@ export function CommitGraph(props: Props) {
   }
 
   return (
-    <div className={cn("graph-wrap", "graph-mode-" + mode)}>
+    <div className={cn("graph-wrap", grouped && "is-grouped")}>
       {grouped && runCount > 0 ? (
         <div className="graph-toolbar">
           <span>
@@ -483,7 +401,7 @@ export function CommitGraph(props: Props) {
                 key={m.hash + m.role + m.title}
                 type="button"
                 className={"rail-mark" + (m.strong ? " is-strong" : "")}
-                style={{ top: (offsets[row]! / Math.max(1, totalPx)) * 100 + "%", background: roleColor(m.role) }}
+                style={{ top: (offset(row) / Math.max(1, totalPx)) * 100 + "%", background: roleColor(m.role) }}
                 title={m.title}
                 aria-label={"Scroll to " + m.title}
                 onClick={() => onFocus(m.hash)}

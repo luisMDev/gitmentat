@@ -3,7 +3,7 @@ import { GitBranch, Monitor, Moon, Plus, Settings2, Sun } from "lucide-react";
 import type { RepoEntry, RepoSyncState, Settings } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { useTheme, type ThemeChoice } from "../theme.ts";
-import { GRAPH_MODES, setGraphMessages, setGraphMode, useGraphView, type GraphMode } from "../graphMode.ts";
+import { setClassicGraph, setGraphMessages, useGraphView } from "../graphMode.ts";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./ui/button.tsx";
 import { Input } from "./ui/input.tsx";
@@ -142,23 +142,25 @@ function SettingsPopover({ settings }: { settings: Settings | null }) {
           </Select>
         </div>
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-muted-foreground" htmlFor="gat-graph-mode">
-            Graph layout (prototype)
-          </label>
-          <Select value={view.mode} onValueChange={(v) => setGraphMode(v as GraphMode)}>
-            <SelectTrigger id="gat-graph-mode" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {GRAPH_MODES.map((m) => (
-                <SelectItem key={m.value} value={m.value}>
-                  {m.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground">{GRAPH_MODES.find((m) => m.value === view.mode)?.hint}</p>
-          {view.mode !== "classic" && view.mode !== "timeline" ? (
+          <span className="text-xs font-medium text-muted-foreground">Commit graph</span>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            value={view.classic ? "classic" : "grouped"}
+            onValueChange={(v) => v && setClassicGraph(v === "classic")}
+            className="w-full"
+            aria-label="Commit graph"
+          >
+            <ToggleGroupItem value="grouped" className="flex-1">
+              Branch segments
+            </ToggleGroupItem>
+            <ToggleGroupItem value="classic" className="flex-1">
+              Every commit
+            </ToggleGroupItem>
+          </ToggleGroup>
+          {view.classic ? (
+            <p className="text-xs text-muted-foreground">Classic graph: one row per commit, with messages.</p>
+          ) : (
             <ToggleGroup
               type="single"
               variant="outline"
@@ -174,7 +176,7 @@ function SettingsPopover({ settings }: { settings: Settings | null }) {
                 With messages
               </ToggleGroupItem>
             </ToggleGroup>
-          ) : null}
+          )}
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-xs font-medium text-muted-foreground">Appearance</span>

@@ -1415,7 +1415,7 @@
   transform: scaleX(1.4);
 }
 
-/* Grouped commit graph (prototype layouts A-F) ------------------------------------ */
+/* Grouped commit graph: branch segments ------------------------------------------ */
 
 .graph-toolbar {
   display: flex;
@@ -1516,10 +1516,10 @@
   font-size: 12.5px;
   white-space: nowrap;
 }
-.run-count {
-  font-size: 10.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+.run-owner.is-merged {
+  font-weight: 500;
+  font-style: italic;
+  opacity: 0.8;
 }
 .run-sync {
   display: inline-flex;
@@ -1540,136 +1540,26 @@
   color: var(--muted-foreground);
   background: color-mix(in oklab, var(--muted-foreground) 12%, transparent);
 }
-.commit-row.run-recent .run-text {
-  font-size: 11px;
-}
-
-.graph-cell .run-bubble circle {
-  stroke: var(--graph-bg);
-  stroke-width: 2;
-}
-.graph-cell .run-bubble text {
-  fill: white;
-  font-size: 9.5px;
-  font-weight: 700;
-  text-anchor: middle;
-  dominant-baseline: central;
-  font-variant-numeric: tabular-nums;
-}
-.graph-cell .run-bubble.is-unpushed circle,
-.graph-cell .run-stack.is-unpushed circle,
-.graph-cell .run-capsule.is-unpushed {
-  fill: var(--graph-bg);
-  stroke-width: 2;
-  stroke-dasharray: 3 2;
-}
-.graph-cell .run-stack circle {
-  stroke: var(--graph-bg);
-  stroke-width: 1.5;
-}
-.graph-cell .run-stack.is-unpushed circle {
-  stroke-dasharray: none;
-  stroke-width: 1.5;
-}
 .graph-cell .run-capsule {
   stroke-width: 2;
 }
-.graph-cell .run-fold {
-  stroke-width: 2;
-  stroke-dasharray: 1 4;
-  stroke-linecap: round;
-  stroke: var(--graph-bg) !important;
+.graph-cell .run-capsule.is-unpushed {
+  fill: var(--graph-bg);
+  stroke-dasharray: 3 2;
 }
-.graph-cell .run-ticks line {
-  stroke-width: 1.5;
-}
-
-/* C: metro map, thicker lines and station dots. */
-.graph-mode-metro .graph-cell path {
+/* Metro map: thicker lines; plain commits are stations ringed in their lane color. */
+.graph-wrap.is-grouped .graph-cell path {
   stroke-width: 3.5;
 }
-.graph-mode-metro .graph-cell path.is-role {
+.graph-wrap.is-grouped .graph-cell path.is-role {
   stroke-width: 4.5;
 }
-.graph-mode-metro .graph-cell .dot {
+.graph-wrap.is-grouped .graph-cell .dot {
   fill: var(--graph-bg) !important;
   stroke-width: 2.5;
-  stroke: var(--foreground);
+  stroke: var(--lane);
 }
 
-/* E: compact density, runs are short rows without text. */
-.commit-row.run-density {
-  font-size: 11px;
-}
-
-/* F: timeline. */
-.tl-scroller {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow: auto;
-}
-.tl-canvas {
-  position: relative;
-}
-.tl-svg {
-  position: absolute;
-  inset: 0;
-}
-.tl-svg .tl-guide {
-  stroke: var(--border);
-  stroke-width: 1;
-  stroke-dasharray: 2 6;
-}
-.tl-svg .dot-unpushed {
-  fill: var(--graph-bg);
-  stroke-width: 2;
-  stroke-dasharray: 2 1.5;
-}
-.tl-run {
-  position: absolute;
-  height: 18px;
-  border-radius: 999px;
-  background: var(--lane);
-  color: white;
-  font-size: 10.5px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 0 2px var(--graph-bg);
-}
-.tl-run.is-unpushed {
-  background: var(--graph-bg);
-  color: var(--lane);
-  border: 2px dashed var(--lane);
-}
-.tl-run:focus-visible,
-.tl-collapse:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-.tl-collapse {
-  position: absolute;
-  display: inline-flex;
-  align-items: center;
-  gap: 1px;
-  height: 16px;
-  padding: 0 5px 0 3px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--graph-bg);
-  font-size: 10px;
-  color: var(--muted-foreground);
-}
-.tl-labels {
-  position: absolute;
-  display: flex;
-  gap: 4px;
-  white-space: nowrap;
-  z-index: 1;
-}
-.tl-labels .ref {
-  min-width: 0;
-  box-shadow: 0 0 0 2px var(--graph-bg);
-}
 .commit-kind {
   font-size: 11px;
   color: var(--muted-foreground);
@@ -1679,13 +1569,4 @@
 .commit-kind.is-bad {
   color: var(--danger);
   opacity: 1;
-}
-
-/* D: the newest commits kept above a folded run read as normal commits. */
-.commit-row.in-run.is-lead {
-  background: transparent;
-}
-.commit-row.in-run.is-lead .commit-main {
-  box-shadow: none;
-  padding-left: 0;
 }

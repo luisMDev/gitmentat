@@ -21,6 +21,14 @@
 // color and rank of the strongest lane, so a key branch such as main keeps
 // its color down its history instead of taking the color of whatever branch
 // forked from it last.
+//
+// A ranked tip can also sit on a lane that is already waiting for it: a
+// branch forked from main's tip and is newer than it, so its lane reaches
+// main's tip first. When the tip's rank is stronger than that lane's, the
+// lane changes color at the tip: the lines above keep the other branch's
+// color, the tip and its first-parent history below take a fresh color with
+// the tip's rank. Weaker or unranked tips inside a lane (a feature tip in
+// main's history) change nothing.
 
 export interface GraphCommit {
   hash: string;
@@ -97,7 +105,12 @@ export function computeGraph(commits: readonly GraphCommit[], opts: GraphOptions
       if (lanes[i]!.rank < strongest.rank) strongest = lanes[i]!;
       lanes[i] = null;
     }
-    const { color, rank } = strongest;
+    let { color, rank } = strongest;
+    const own = opts.tipRank?.get(commit.hash);
+    if (own !== undefined && own < rank) {
+      color = nextColor++;
+      rank = own;
+    }
 
     const [first, ...rest] = commit.parents;
     lanes[col] = first !== undefined ? { hash: first, color, rank } : null;

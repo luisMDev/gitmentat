@@ -14,9 +14,10 @@ export function roleLanes(layout: GraphLayout, tips: readonly { row: number; rol
   for (const { row, role } of ordered) {
     const r = layout.rows[row];
     if (!r || owners.has(r.color)) continue;
-    // Only a tip that starts its lane owns it; a tip in the middle of another
-    // branch's line (already merged) would recolor that branch.
-    const startsLane = !r.top.some((s) => s.to === r.col);
+    // Only a tip that starts its lane color owns it (a new lane, or a ranked
+    // tip where computeGraph switched the lane to a fresh color); a tip in the
+    // middle of another branch's line (already merged) would recolor that branch.
+    const startsLane = !r.top.some((s) => s.to === r.col && s.color === r.color);
     if (startsLane) owners.set(r.color, role);
   }
   return owners;

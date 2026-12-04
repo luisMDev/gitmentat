@@ -114,43 +114,71 @@ tag are (distance from main, CI state, above / in / below the current view);
 clicking one scrolls the graph to it. A rail on the graph's right edge marks
 their position in the loaded history.
 
-## Grouped commits (prototype)
+## Branch segments (the commit graph)
 
-The graph can group linear runs of commits into one row. Pick a layout in
-Settings > "Graph layout (prototype)" (stored in localStorage): "Off" is the
-classic one-row-per-commit graph; A to F are six presentations of the same
-grouping. Grouped layouts show branch names, roles, local / remote state, CI
-and agents but hide commit messages, authors and dates; they show on hover, on
-a clicked commit, inside an expanded run, or always with "With messages".
+The graph groups linear runs of commits into branch segments, drawn as a metro
+map: each plain stretch of a branch (even a single commit) is one capsule on
+its lane, and its row names the branch, says how many commits it holds and
+whether they are not pushed ("↑ not pushed", hollow dashed capsule) or only on
+the remote. Commit messages, authors and dates are hidden; they show on hover,
+on a clicked commit, inside an expanded segment, or always with Settings >
+"With messages". CI and agents stay on the branch's tip label, once per
+branch. A segment whose branch ref is gone but was merged with a standard
+merge subject ("Merge branch 'feat/x'") is named after it, in italics.
+
+Click a segment (or Enter / Space on it) to expand it; the "−N" chip on its
+first commit collapses it, and "Expand all" / "Collapse all" toggle every
+segment. Rows above a segment do not move.
+
+Settings > Commit graph > "Every commit" switches back to the classic graph:
+one row per commit, with messages (stored in localStorage, off by default).
 
 `segmentCommits` (`src/web/graph/segments.ts`) decides what is grouped. A
 commit stays on its own row when it is a merge, a fork point, a root, a branch
 tip, has a local or remote branch, a tag, is HEAD or a worktree's commit, or is
-the commit of failing checks. A run is a chain of the other commits, each the
-only parent of the previous one, and never mixes local-only, remote-only and
-pushed commits. A collapsed run is one node with its oldest commit's parents,
-so the lanes stay continuous and keep their colors.
+the commit of failing checks. A segment is a chain of the other commits, each
+the only parent of the previous one, and never mixes local-only, remote-only
+and pushed commits. A collapsed segment is one node with its oldest commit's
+parents, so the lanes stay continuous and keep their colors.
 
-| Layout | Collapsed run |
-| --- | --- |
-| A · Count bubble | A larger node with the commit count. |
-| B · Summary row | Stacked dots; "12 commits · 3 authors · 3w → 2w". |
-| C · Branch segments | A metro capsule; the row names its branch, with local / remote state, CI and agents. Every plain stretch is grouped, even one commit. |
-| D · Recent first | Runs from the last 3 days open, the newest 2 commits of runs from the last 2 weeks shown, older runs folded into "··· N older commits on x". |
-| E · Compact density | A short row whose height grows with log(count), with tick marks. |
-| F · Timeline | Horizontal swimlanes, newest on the right; runs are bars. |
+### Lane colors and segment names
 
-Click a run (or Enter / Space on it) to expand it; the "−N" chip on its first
-commit collapses it. Rows above the run do not move.
+Every lane run has its own color. Key branches (main, dev, staging, prod,
+release, ranked in that order) rank their lanes (`computeGraph`'s `tipRank`):
 
-Screenshots use a throwaway repo and fake CI / agent data:
+- Where lanes join, the joined lane keeps the color of the strongest rank,
+  so main keeps its color down its history instead of taking the color of
+  whatever branch forked from it last.
+- When a key branch's tip sits on a lane that already reaches it (a newer
+  branch forked from that tip, or a merge brought the tip in on a side lane),
+  the lane changes color at the tip: the line into the tip keeps the other
+  branch's color, the tip and its first-parent history below take the key
+  branch's color. A weaker or plain branch tip inside a key branch's line (an
+  old feature tip in main's history) changes nothing.
+
+A segment is named after the nearest branch tip above it on the same lane
+color (`rowOwners`); a tip further down takes the name over only when its rank
+is not weaker. So main's own first-parent history is always named and colored
+main.
+
+### Demo repository (screenshots)
+
+`scripts/demo` builds a throwaway repository (long runs on several branches,
+merges, forks, version tags, ahead / behind / local-only / remote-only
+branches, worktrees) and runs the normal server with fake CI and agent data,
+so screenshots look the same on any machine. It never touches your
+repositories or your config:
 
 ```sh
-bun scripts/demo/make-demo-repo.ts /tmp/gat-demo
-echo '{"version":1,"repos":[{"path":"/tmp/gat-demo/repo"}]}' > /tmp/gat-demo/config.json
-GIT_AGENT_TREE_CONFIG=/tmp/gat-demo/config.json GAT_PORT=4417 bun scripts/demo/demo-server.ts &
-GAT_PORT=4417 GAT_WEB_PORT=5417 bunx vite
+bun scripts/demo/make-demo-repo.ts /tmp/gat-demo        # wipes and recreates /tmp/gat-demo
+echo '{"version":1,"repos":[{"path":"/tmp/gat-demo/repo"}],"settings":{"fetchIntervalSec":0}}' > /tmp/gat-demo/config.json
+bun run build                                           # the server serves dist/
+GIT_AGENT_TREE_CONFIG=/tmp/gat-demo/config.json GAT_PORT=4417 bun scripts/demo/demo-server.ts
+# open http://localhost:4417
 ```
+
+For live reloading instead of `dist/`, run `GAT_PORT=4417 GAT_WEB_PORT=5417
+bunx vite` next to the demo server and open http://localhost:5417.
 
 ## How it works
 
@@ -164,6 +192,7 @@ src/server/annotations.ts  Seam where phases 2 and 3 attach per-branch data
 src/server/github/         GitHub layer: query, client (token + errors), mapping, poll schedule, poller
 src/server/agents/         Agents layer: one adapter per source, merge, cwd placement, remote inference
 src/web/graph/lanes.ts     Lane assignment for the commit graph
+src/web/graph/segments.ts  Grouping of linear runs into branch segments
 src/web/components/        React UI (src/web/components/ui: shadcn/ui primitives)
 src/web/index.css          Design tokens (light/dark liquid glass theme) and Tailwind setup
 ```

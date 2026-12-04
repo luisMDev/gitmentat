@@ -39,9 +39,16 @@ export function snapshotSyncClasses(snap: RepoSnapshot): Map<string, SyncClass> 
 
 /**
  * The branch each display row belongs to: the nearest branch tip above it on
- * the same lane (same lane color). Local branches win over remote-only ones
- * at the same commit, then key branches (lower `rank`). Rows above any tip
- * on their lane have no owner.
+ * the same lane color. Local branches win over remote-only ones at the same
+ * commit, then key branches (lower `rank`). A tip further down the lane takes
+ * the name over only when its rank is not weaker, so a feature tip left in
+ * main's history does not rename main's rows below it; non-key branches all
+ * share the weakest rank and simply hand over. Rows above any tip on their
+ * lane have no owner.
+ *
+ * Pair it with computeGraph's `tipRank` (same ranks): a key branch's tip then
+ * starts its own lane color, so its first-parent history is named after it
+ * even when a newer branch forked from that tip.
  */
 export function rowOwners(
   layout: GraphLayout,
@@ -64,7 +71,10 @@ export function rowOwners(
   return layout.rows.map((row, i) => {
     let best: Branch | null = null;
     for (const h of hashesOfRow(i)) for (const b of byTip.get(h) ?? []) if (!best || score(b) < score(best)) best = b;
-    if (best) current.set(row.color, best);
+    if (best) {
+      const prev = current.get(row.color);
+      if (!prev || rank(best) <= rank(prev)) current.set(row.color, best);
+    }
     return current.get(row.color) ?? null;
   });
 }

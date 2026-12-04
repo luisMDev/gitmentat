@@ -124,17 +124,9 @@ describe("displayItems", () => {
     expect(second.kind === "commit" && second.run).toEqual({ id: "a7", index: 1, size: 6 });
   });
 
-  test("split keeps the newest commits of a run visible", () => {
-    const items = displayItems(seg, commits, () => false, () => 2);
-    expect(items.map((i) => (i.kind === "commit" ? i.commit.hash : "[" + i.commits.map((x) => x.hash).join(" ") + "]"))).toEqual([
-      "a8",
-      "a7",
-      "a6",
-      "[a5 a4 a3 a2]",
-      "a1",
-    ]);
-    // The partial run's node starts at its first hidden commit.
-    expect(graphNode(items[3]!)).toEqual({ hash: "a5", parents: ["a1"] });
+  test("a collapsed run is one node with its oldest commit's parents", () => {
+    const items = displayItems(seg, commits, () => false);
+    expect(graphNode(items[1]!)).toEqual({ hash: "a7", parents: ["a1"] });
   });
 
   test("rows above a toggled run do not change", () => {
@@ -174,12 +166,38 @@ describe("rowOwners", () => {
     annotations: {},
   });
 
-  test("a row belongs to the nearest tip above it on its lane", () => {
+  test("without ranks a row belongs to the nearest tip above it on its lane", () => {
     // feature f2 -> f1 -> m2 ; main m3 -> m2 -> m1. "dev" points at f1, inside feature's lane.
+    // No tipRank: the leftmost lane (feature) keeps its color at m2, so dev names m2 and m1.
     const commits = [c("f2", "f1"), c("m3", "m2"), c("f1", "m2"), c("m2", "m1"), c("m1")];
     const layout = computeGraph(commits);
     const owners = rowOwners(layout, (i) => [commits[i]!.hash], [branch("feature", "f2"), branch("main", "m3"), branch("dev", "f1")], () => 0);
     expect(owners.map((b) => b?.name ?? null)).toEqual(["feature", "main", "dev", "dev", "dev"]);
+  });
+
+  test("with key-branch ranks, main's first-parent history is main's even below a newer fork", () => {
+    // feature f2 -> f1 forked from main's tip m3; main m3 -> m2 -> m1. Feature is newer.
+    const commits = [c("f2", "f1"), c("f1", "m3"), c("m3", "m2"), c("m2", "m1"), c("m1")];
+    const rank = (b: Branch) => (b.name === "main" ? 0 : 5);
+    const layout = computeGraph(commits, { tipRank: new Map([["m3", 0]]) });
+    const owners = rowOwners(layout, (i) => [commits[i]!.hash], [branch("feature", "f2"), branch("main", "m3")], rank);
+    expect(owners.map((b) => b?.name ?? null)).toEqual(["feature", "feature", "main", "main", "main"]);
+  });
+
+  test("a weaker tip further down a key branch's lane does not rename it", () => {
+    // main m3 -> m2 -> m1; an old, fast-forwarded feature tip sits on m2.
+    const commits = chain("m", 3);
+    const rank = (b: Branch) => (b.name === "main" ? 0 : 5);
+    const layout = computeGraph(commits, { tipRank: new Map([["m3", 0]]) });
+    const owners = rowOwners(layout, (i) => [commits[i]!.hash], [branch("main", "m3"), branch("old-feature", "m2")], rank);
+    expect(owners.map((b) => b?.name ?? null)).toEqual(["main", "main", "main"]);
+  });
+
+  test("among non-key branches the nearest tip above names the row", () => {
+    const commits = chain("a", 3);
+    const layout = computeGraph(commits);
+    const owners = rowOwners(layout, (i) => [commits[i]!.hash], [branch("b", "a3"), branch("a", "a2")], () => 5);
+    expect(owners.map((b) => b?.name ?? null)).toEqual(["b", "a", "a"]);
   });
 
   test("local branches win over remote-only ones at the same commit", () => {

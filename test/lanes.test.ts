@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { computeGraph, type GraphCommit, type GraphLayout } from "../src/web/graph/lanes.ts";
+import { roleLanes } from "../src/web/graph/roleLanes.ts";
 
 const c = (hash: string, ...parents: string[]): GraphCommit => ({ hash, parents });
 
@@ -127,5 +128,40 @@ describe("computeGraph lane priority", () => {
     expect(g.rows[3]!.color).toBe(g.rows[1]!.color);
     expect(g.rows[0]!.color).not.toBe(g.rows[1]!.color);
     assertContinuity(g);
+  });
+
+  test("a ranked tip on a lane already waiting for it starts a fresh color there", () => {
+    // feature forked from main's tip m2 and is newer: f2 -> f1 -> m2 -> m1 -> m0.
+    const commits = [c("f2", "f1"), c("f1", "m2"), c("m2", "m1"), c("m1", "m0"), c("m0")];
+    const g = computeGraph(commits, { tipRank: new Map([["m2", 0]]) });
+    expect(g.rows.map((r) => r.col)).toEqual([0, 0, 0, 0, 0]);
+    expect(g.rows[2]!.color).not.toBe(g.rows[1]!.color);
+    // The line into the tip keeps the feature's color; the tip and below are main's.
+    expect(g.rows[2]!.top[0]!.color).toBe(g.rows[1]!.color);
+    expect(g.rows[2]!.bottom[0]!.color).toBe(g.rows[2]!.color);
+    expect(g.rows[3]!.color).toBe(g.rows[2]!.color);
+    expect(g.rows[4]!.color).toBe(g.rows[2]!.color);
+    expect(roleLanes(g, [{ row: 2, role: "main" }]).get(g.rows[2]!.color)).toBe("main");
+    assertContinuity(g);
+  });
+
+  test("main keeps its color below a merged feature whose lane reaches main's tip first", () => {
+    // feature x forked from m1, merged into main at mm; then y forked from mm and is newer.
+    // y1 -> mm ; mm = merge(m1, x1) ; x1 -> m1 ; m1 -> m0.
+    const commits = [c("y1", "mm"), c("mm", "m1", "x1"), c("x1", "m1"), c("m1", "m0"), c("m0")];
+    const g = computeGraph(commits, { tipRank: new Map([["mm", 0]]) });
+    const main = g.rows[1]!.color;
+    expect(g.rows[0]!.color).not.toBe(main);
+    expect(g.rows[2]!.color).not.toBe(main);
+    expect(g.rows[3]!.color).toBe(main);
+    expect(g.rows[4]!.color).toBe(main);
+    assertContinuity(g);
+  });
+
+  test("weaker or unranked tips inside a ranked lane change nothing", () => {
+    // main m3 -> m2 -> m1; an old feature tip and a release tip sit on m2 and m1.
+    const commits = [c("m3", "m2"), c("m2", "m1"), c("m1")];
+    const g = computeGraph(commits, { tipRank: new Map([["m3", 0], ["m1", 4]]) });
+    expect(new Set(g.rows.map((r) => r.color)).size).toBe(1);
   });
 });
