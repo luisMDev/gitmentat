@@ -1,4 +1,8 @@
-# git-agent-tree
+<p align="center">
+  <img src="assets/brand/banner.png" alt="GitMentat" width="100%">
+</p>
+
+# GitMentat
 
 A local, single-user developer tool: a live view of one or several git
 repositories side by side, in the style of the VS Code "Git Graph" extension.

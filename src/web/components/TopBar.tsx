@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { GitBranch, Monitor, Moon, Plus, Settings2, Sun } from "lucide-react";
+import { Monitor, Moon, Plus, Settings2, Sun } from "lucide-react";
 import type { Project, RepoEntry, Settings } from "../../shared/types.ts";
 import type { ProjectSummary } from "../projectSummary.ts";
+import { Logo } from "./Logo.tsx";
 import { ProjectTabs } from "./ProjectTabs.tsx";
 import { api } from "../api.ts";
 import { useTheme, type ThemeChoice } from "../theme.ts";
@@ -316,10 +317,8 @@ export function TopBar({
     <header className="relative z-20 mx-3 mt-2 flex flex-col px-1">
       {/* Logo | project tabs (centered) | status and actions */}
       <div className="grid min-h-10 grid-cols-[1fr_auto_1fr] items-center gap-3">
-        <span className="flex items-center" title="git-agent-tree">
-          <span className="flex size-7 items-center justify-center rounded-lg bg-primary/15 text-primary">
-            <GitBranch className="size-4" aria-label="git-agent-tree" />
-          </span>
+        <span className="flex items-center" title="GitMentat">
+          <Logo className="size-7 text-foreground" />
         </span>
         <ProjectTabs projects={projects} activeId={activeProjectId} repos={allRepos} summaries={summaries} onError={onError} />
         <div className="flex items-center justify-end gap-1">
