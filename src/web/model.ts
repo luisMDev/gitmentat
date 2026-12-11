@@ -69,14 +69,25 @@ export function labelsByCommit(snap: RepoSnapshot): Map<string, CommitLabel[]> {
 export function labelText(l: CommitLabel): string {
   switch (l.kind) {
     case "branch":
-      return l.branch.name;
+      return branchDisplayName(l.branch, l.branch.name).text;
     case "remote":
-      return l.remote.fullName;
+      return branchDisplayName(l.branch, l.remote.fullName).text;
     case "tag":
       return l.name;
     case "detached":
       return "HEAD";
   }
+}
+
+/**
+ * Name a branch shows in the graph and the branch list: the title of its pull
+ * request when it has one (in any state: draft, open, merged or closed), else
+ * `refName` (the local name, or the remote ref's full name). `refName` is
+ * always returned too, for the tooltip.
+ */
+export function branchDisplayName(b: Branch, refName: string): { text: string; refName: string; isPrTitle: boolean } {
+  const title = b.annotations.github?.pr?.title.trim();
+  return title ? { text: title, refName, isPrTitle: true } : { text: refName, refName, isPrTitle: false };
 }
 
 /** Order for the branch list: HEAD, default, worktree branches, then most recent tip first. */

@@ -106,13 +106,23 @@ and remote forms (`main`, `origin/main`) share the role:
 | production | PROD | `prod`, `production`, `live` |
 | release | REL | `release/*`, `releases/*`, `release-*`, `hotfix/*`, `hotfixes/*`, `hotfix-*`, version-line branches (`1.x`, `v2.3`), and version tags (`v1.2.3`, `1.2`, `v2.0.0-rc.1`, `pkg@1.2.3`) |
 
-Each role has one identity (color token `--role-<role>`, icon and label) used
-in the key refs strip under the pane header, the pinned "Key branches" group
-of the branch list, the graph labels, the graph lanes and commit markers, and
-the detail panel. The strip shows where each key branch and the latest version
+Each role has one color (token `--role-<role>`). Key branch labels in the key
+refs strip under the pane header, the pinned "Key branches" group of the
+branch list and the graph carry no role chip: a role-colored outline and glow
+marks them, and the role name is in their tooltip. The graph lanes, commit
+markers and the detail panel (icon and label chip) use the same color. The strip shows where each key branch and the latest version
 tag are (distance from main, CI state, above / in / below the current view);
 clicking one scrolls the graph to it. A rail on the graph's right edge marks
 their position in the loaded history.
+
+### Pull request titles
+
+A branch with a pull request (draft, open, merged or closed) shows the PR's
+title instead of its name, in the graph labels and the branch list, cut with
+an ellipsis when long; the PR number and status chip stay as they are.
+Hovering or focusing the title shows the branch's ref name (local or remote)
+in a tooltip. Branches without a PR show their name (`branchDisplayName` in
+`src/web/model.ts`).
 
 ## Branch segments (the commit graph)
 

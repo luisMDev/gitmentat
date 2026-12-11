@@ -5,7 +5,6 @@ import { relativeTime, shortHash } from "../format.ts";
 import { ROLE_META, type KeyRef } from "../roles.ts";
 import { rowPlacement, useVisibleRows, type ViewportStore } from "../viewport.ts";
 import { cn } from "../lib/utils.ts";
-import { RoleBadge } from "./RoleBadge.tsx";
 
 function keyRefName(r: KeyRef): string {
   if (r.kind === "tag") return r.tag.name;
@@ -105,7 +104,6 @@ export function KeyRefsStrip({ snapshot, refs, rowIndex, viewport, now, onSelect
             title={title}
             onClick={() => onSelect(r)}
           >
-            <RoleBadge role={r.role} />
             <span className="keyref-name">{name}</span>
             {others.length ? <span className="keyref-more">+{others.length}</span> : null}
             {r.kind === "tag" ? (
