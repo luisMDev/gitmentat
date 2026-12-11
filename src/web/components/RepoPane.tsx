@@ -10,6 +10,7 @@ import { dimPaint, lanePaint, roleLanes } from "../graph/roleLanes.ts";
 import { highlight, repoContributors } from "../graph/contributors.ts";
 import { useLocalStorage } from "../hooks.ts";
 import { ContributorFilter } from "./ContributorFilter.tsx";
+import { PersonKeyContext } from "./OwnerChip.tsx";
 import { keyRefs, pinRoleBranches, roleOfBranch, ROLE_META, ROLE_ORDER, tagRole, type KeyRef, type RefRole } from "../roles.ts";
 import { createViewportStore } from "../viewport.ts";
 import { KeyRefsStrip } from "./KeyRefsStrip.tsx";
@@ -361,237 +362,239 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
 
   return (
     <GithubContext.Provider value={ghContext}>
-      <section className="pane glass" aria-label={repo.name}>
-        <header className="pane-header">
-          <div className="flex min-w-0 items-center gap-2">
-            <h2 className="truncate text-base font-semibold tracking-tight">{repo.name}</h2>
-            {snapshot?.github ? (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <ExternalLink className="pane-gh" href={snapshot.github.url}>
-                    <ExternalIcon className="size-3.5" />
-                  </ExternalLink>
-                </TooltipTrigger>
-                <TooltipContent>
-                  Open {snapshot.github.owner}/{snapshot.github.name} on GitHub
-                </TooltipContent>
-              </Tooltip>
-            ) : null}
-            {snapshot ? (
-              <div className="flex min-w-0 flex-wrap items-center gap-1.5 pl-1">
-                {snapshot.agents ? <AgentPill counts={snapshot.agents.counts} onOpen={() => setDetail({ kind: "agents" })} /> : null}
-                {ghOn && counts.failing > 0 ? (
-                  <button type="button" className={cn("pill pill-fail", filter === "failing" && "is-on")} aria-pressed={filter === "failing"} onClick={() => toggleFilter("failing")} title="Show only branches with failing checks">
-                    <X className="size-3" strokeWidth={3} />
-                    {counts.failing} failing
-                  </button>
-                ) : null}
-                {ghOn && counts.running > 0 ? (
-                  <button type="button" className={cn("pill pill-run", filter === "running" && "is-on")} aria-pressed={filter === "running"} onClick={() => toggleFilter("running")} title="Show only branches with running checks">
-                    <span className="pill-dot" />
-                    {counts.running} running
-                  </button>
-                ) : null}
-                {ghOn ? (
-                  <GithubStatusBar
-                    status={github}
-                    onShowUnmatched={() => setDetail({ kind: "unmatched" })}
-                    onRefresh={() => void run(api.refreshGithub(repo.id))}
-                    now={now}
-                  />
-                ) : null}
-              </div>
-            ) : null}
-            <span className="flex-1" />
-            <FetchStatus sync={sync} now={now} onFetch={() => void run(api.fetchNow(repo.id))} />
-            {/* Non-modal: no scroll lock, so no runtime <style> tag for the Tauri CSP to block. */}
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label="More actions">
-                  <EllipsisVertical />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-52">
-                <DropdownMenuItem onSelect={() => void run(api.fetchNow(repo.id))} disabled={sync?.fetching}>
-                  <Download /> Fetch now
-                </DropdownMenuItem>
-                {ghOn ? (
-                  <DropdownMenuItem onSelect={() => void run(api.refreshGithub(repo.id))} disabled={github?.polling}>
-                    <RefreshCw /> Refresh GitHub data
-                  </DropdownMenuItem>
-                ) : null}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={onHide}>
-                  <EyeOff /> Hide pane
-                </DropdownMenuItem>
-                <DropdownMenuItem variant="destructive" onSelect={remove}>
-                  <Trash2 /> Stop tracking…
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-
-          {snapshot ? (
-            <p className="pane-sub">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span className="truncate">
-                    on <strong>{snapshot.head.detached ? "detached HEAD" : (snapshot.head.branch ?? "—")}</strong>
-                    {" · "}
-                    {snapshot.worktrees.length} worktree{snapshot.worktrees.length === 1 ? "" : "s"}
-                    {dirtyTotal ? " · " + dirtyTotal + " changed file" + (dirtyTotal === 1 ? "" : "s") : ""}
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-md flex-col items-start font-mono">
-                  <span>{displayPath(repo.path)}</span>
-                  {snapshot.worktrees.map((w) => (
-                    <span key={w.path} className="opacity-80">
-                      {displayPath(w.path)} ({w.dirtyCount ?? "?"} changed)
-                    </span>
-                  ))}
-                </TooltipContent>
-              </Tooltip>
-            </p>
-          ) : null}
-
-          {snapshot ? (
-            <ContributorFilter people={contributors.people} off={off} onChange={setOffList} now={now} />
-          ) : null}
-
-          {snapshot ? (
-            <KeyRefsStrip snapshot={snapshot} refs={landmarks} rowIndex={rowIndex} viewport={viewport} now={now} onSelect={selectKeyRef} />
-          ) : null}
-
-          {sync?.snapshotError ? <p className="pane-error">Cannot read this repository: {sync.snapshotError}</p> : null}
-          {error ? (
-            <p className="pane-error" onClick={() => setError(null)} title="Click to dismiss">
-              {error}
-            </p>
-          ) : null}
-        </header>
-
-        {!snapshot ? (
-          <p className="px-4 py-6 text-muted-foreground">{sync?.snapshotError ? "" : "Reading repository…"}</p>
-        ) : (
-          <>
-            <Collapsible open={branchesOpen} onOpenChange={setBranchesOpen} className="branches">
-              <div className="branches-head">
-                <CollapsibleTrigger asChild>
-                  <button type="button" className="branches-toggle">
-                    <ChevronRight className={cn("size-4 transition-transform", branchesOpen && "rotate-90")} />
-                    Branches
-                    <span className="count">{filter || hideMerged ? visibleBranches.length + "/" + branches.length : branches.length}</span>
-                  </button>
-                </CollapsibleTrigger>
-                <span className="flex-1" />
-                {branchesOpen ? (
-                  <div className="segmented" role="group" aria-label="Filter branches">
-                    {filters.length ? (
-                      <button type="button" className={cn(!filter && "is-on")} aria-pressed={!filter} onClick={() => setFilter(null)}>
-                        All
-                      </button>
-                    ) : null}
-                    {filters.map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        title={f.title}
-                        className={cn(f.tone, filter === f.id && "is-on")}
-                        aria-pressed={filter === f.id}
-                        onClick={() => toggleFilter(f.id)}
-                      >
-                        {f.label} <span className="count">{counts[f.id]}</span>
-                      </button>
-                    ))}
-                    {mergedCount > 0 ? (
-                      <button
-                        type="button"
-                        className={cn(hideMerged && "is-on")}
-                        aria-pressed={hideMerged}
-                        onClick={() => setHideMerged(!hideMerged)}
-                        title="Hide branches already merged into the default branch"
-                      >
-                        Hide merged <span className="count">{mergedCount}</span>
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-              <CollapsibleContent className="branches-body">
-                <BranchList
-                  snapshot={snapshot}
-                  pinned={pinned}
-                  branches={rest}
-                  roleOf={roleOf}
-                  colorOf={colorOf}
-                  onSelect={selectBranch}
-                  selectedKey={selectedKey}
-                  dimBranch={lit ? (b) => !lit.branchActive(b) : undefined}
-                />
-                {filter && visibleBranches.length === 0 ? (
-                  <p className="branches-note">
-                    No branch matches this filter.{" "}
-                    <button type="button" className="link" onClick={() => setFilter(null)}>
-                      Show all branches
+      <PersonKeyContext.Provider value={contributors.keyOfPerson}>
+        <section className="pane glass" aria-label={repo.name}>
+          <header className="pane-header">
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="truncate text-base font-semibold tracking-tight">{repo.name}</h2>
+              {snapshot?.github ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <ExternalLink className="pane-gh" href={snapshot.github.url}>
+                      <ExternalIcon className="size-3.5" />
+                    </ExternalLink>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    Open {snapshot.github.owner}/{snapshot.github.name} on GitHub
+                  </TooltipContent>
+                </Tooltip>
+              ) : null}
+              {snapshot ? (
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5 pl-1">
+                  {snapshot.agents ? <AgentPill counts={snapshot.agents.counts} onOpen={() => setDetail({ kind: "agents" })} /> : null}
+                  {ghOn && counts.failing > 0 ? (
+                    <button type="button" className={cn("pill pill-fail", filter === "failing" && "is-on")} aria-pressed={filter === "failing"} onClick={() => toggleFilter("failing")} title="Show only branches with failing checks">
+                      <X className="size-3" strokeWidth={3} />
+                      {counts.failing} failing
                     </button>
-                  </p>
-                ) : null}
-                {missingTip ? (
-                  <p className="branches-note">
-                    <strong>{missingTip}</strong> points to a commit older than the {snapshot.commits.length} loaded commits.{" "}
-                    {snapshot.truncated ? (
-                      <button type="button" className="link" onClick={loadMore}>
-                        Load {LOAD_MORE_STEP} more
+                  ) : null}
+                  {ghOn && counts.running > 0 ? (
+                    <button type="button" className={cn("pill pill-run", filter === "running" && "is-on")} aria-pressed={filter === "running"} onClick={() => toggleFilter("running")} title="Show only branches with running checks">
+                      <span className="pill-dot" />
+                      {counts.running} running
+                    </button>
+                  ) : null}
+                  {ghOn ? (
+                    <GithubStatusBar
+                      status={github}
+                      onShowUnmatched={() => setDetail({ kind: "unmatched" })}
+                      onRefresh={() => void run(api.refreshGithub(repo.id))}
+                      now={now}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
+              <span className="flex-1" />
+              <FetchStatus sync={sync} now={now} onFetch={() => void run(api.fetchNow(repo.id))} />
+              {/* Non-modal: no scroll lock, so no runtime <style> tag for the Tauri CSP to block. */}
+              <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon-sm" aria-label="More actions">
+                    <EllipsisVertical />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-52">
+                  <DropdownMenuItem onSelect={() => void run(api.fetchNow(repo.id))} disabled={sync?.fetching}>
+                    <Download /> Fetch now
+                  </DropdownMenuItem>
+                  {ghOn ? (
+                    <DropdownMenuItem onSelect={() => void run(api.refreshGithub(repo.id))} disabled={github?.polling}>
+                      <RefreshCw /> Refresh GitHub data
+                    </DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={onHide}>
+                    <EyeOff /> Hide pane
+                  </DropdownMenuItem>
+                  <DropdownMenuItem variant="destructive" onSelect={remove}>
+                    <Trash2 /> Stop tracking…
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+
+            {snapshot ? (
+              <p className="pane-sub">
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="truncate">
+                      on <strong>{snapshot.head.detached ? "detached HEAD" : (snapshot.head.branch ?? "—")}</strong>
+                      {" · "}
+                      {snapshot.worktrees.length} worktree{snapshot.worktrees.length === 1 ? "" : "s"}
+                      {dirtyTotal ? " · " + dirtyTotal + " changed file" + (dirtyTotal === 1 ? "" : "s") : ""}
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent className="max-w-md flex-col items-start font-mono">
+                    <span>{displayPath(repo.path)}</span>
+                    {snapshot.worktrees.map((w) => (
+                      <span key={w.path} className="opacity-80">
+                        {displayPath(w.path)} ({w.dirtyCount ?? "?"} changed)
+                      </span>
+                    ))}
+                  </TooltipContent>
+                </Tooltip>
+              </p>
+            ) : null}
+
+            {snapshot ? (
+              <ContributorFilter people={contributors.people} off={off} onChange={setOffList} now={now} />
+            ) : null}
+
+            {snapshot ? (
+              <KeyRefsStrip snapshot={snapshot} refs={landmarks} rowIndex={rowIndex} viewport={viewport} now={now} onSelect={selectKeyRef} />
+            ) : null}
+
+            {sync?.snapshotError ? <p className="pane-error">Cannot read this repository: {sync.snapshotError}</p> : null}
+            {error ? (
+              <p className="pane-error" onClick={() => setError(null)} title="Click to dismiss">
+                {error}
+              </p>
+            ) : null}
+          </header>
+
+          {!snapshot ? (
+            <p className="px-4 py-6 text-muted-foreground">{sync?.snapshotError ? "" : "Reading repository…"}</p>
+          ) : (
+            <>
+              <Collapsible open={branchesOpen} onOpenChange={setBranchesOpen} className="branches">
+                <div className="branches-head">
+                  <CollapsibleTrigger asChild>
+                    <button type="button" className="branches-toggle">
+                      <ChevronRight className={cn("size-4 transition-transform", branchesOpen && "rotate-90")} />
+                      Branches
+                      <span className="count">{filter || hideMerged ? visibleBranches.length + "/" + branches.length : branches.length}</span>
+                    </button>
+                  </CollapsibleTrigger>
+                  <span className="flex-1" />
+                  {branchesOpen ? (
+                    <div className="segmented" role="group" aria-label="Filter branches">
+                      {filters.length ? (
+                        <button type="button" className={cn(!filter && "is-on")} aria-pressed={!filter} onClick={() => setFilter(null)}>
+                          All
+                        </button>
+                      ) : null}
+                      {filters.map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          title={f.title}
+                          className={cn(f.tone, filter === f.id && "is-on")}
+                          aria-pressed={filter === f.id}
+                          onClick={() => toggleFilter(f.id)}
+                        >
+                          {f.label} <span className="count">{counts[f.id]}</span>
+                        </button>
+                      ))}
+                      {mergedCount > 0 ? (
+                        <button
+                          type="button"
+                          className={cn(hideMerged && "is-on")}
+                          aria-pressed={hideMerged}
+                          onClick={() => setHideMerged(!hideMerged)}
+                          title="Hide branches already merged into the default branch"
+                        >
+                          Hide merged <span className="count">{mergedCount}</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+                <CollapsibleContent className="branches-body">
+                  <BranchList
+                    snapshot={snapshot}
+                    pinned={pinned}
+                    branches={rest}
+                    roleOf={roleOf}
+                    colorOf={colorOf}
+                    onSelect={selectBranch}
+                    selectedKey={selectedKey}
+                    dimBranch={lit ? (b) => !lit.branchActive(b) : undefined}
+                  />
+                  {filter && visibleBranches.length === 0 ? (
+                    <p className="branches-note">
+                      No branch matches this filter.{" "}
+                      <button type="button" className="link" onClick={() => setFilter(null)}>
+                        Show all branches
                       </button>
-                    ) : null}
-                  </p>
-                ) : null}
-              </CollapsibleContent>
-            </Collapsible>
-            <CommitGraph
-              snapshot={snapshot}
-              items={items}
-              grouped={grouped}
-              messages={messages}
-              syncClass={syncClass}
-              owners={owners}
-              runCount={runCount}
-              reasons={segmentation?.reasons ?? EMPTY_REASONS}
-              allExpanded={allExpanded}
-              fold={fold}
-              onToggleRun={toggleRun}
-              onSetAll={setAllRuns}
-              layout={layout}
+                    </p>
+                  ) : null}
+                  {missingTip ? (
+                    <p className="branches-note">
+                      <strong>{missingTip}</strong> points to a commit older than the {snapshot.commits.length} loaded commits.{" "}
+                      {snapshot.truncated ? (
+                        <button type="button" className="link" onClick={loadMore}>
+                          Load {LOAD_MORE_STEP} more
+                        </button>
+                      ) : null}
+                    </p>
+                  ) : null}
+                </CollapsibleContent>
+              </Collapsible>
+              <CommitGraph
+                snapshot={snapshot}
+                items={items}
+                grouped={grouped}
+                messages={messages}
+                syncClass={syncClass}
+                owners={owners}
+                runCount={runCount}
+                reasons={segmentation?.reasons ?? EMPTY_REASONS}
+                allExpanded={allExpanded}
+                fold={fold}
+                onToggleRun={toggleRun}
+                onSetAll={setAllRuns}
+                layout={layout}
+                now={now}
+                focus={focus}
+                onLoadMore={loadMore}
+                loadingMore={loadingMore}
+                paint={shownPaint}
+                dimRow={lit ? (i) => !lit.rowActive[i] : undefined}
+                dimBranch={lit ? (b) => !lit.branchActive(b) : undefined}
+                markers={markers}
+                rail={rail}
+                rowIndex={rowIndex}
+                viewport={viewport}
+                onFocus={(hash) => setFocus({ hash, nonce: Date.now() })}
+              />
+            </>
+          )}
+          {detail ? (
+            <GithubDetail
+              repoId={repo.id}
+              target={detail}
+              branches={branches}
+              status={github ?? null}
+              repoUrl={snapshot?.github?.url ?? null}
+              snapshot={snapshot ?? null}
               now={now}
-              focus={focus}
-              onLoadMore={loadMore}
-              loadingMore={loadingMore}
-              paint={shownPaint}
-              dimRow={lit ? (i) => !lit.rowActive[i] : undefined}
-              dimBranch={lit ? (b) => !lit.branchActive(b) : undefined}
-              markers={markers}
-              rail={rail}
-              rowIndex={rowIndex}
-              viewport={viewport}
-              onFocus={(hash) => setFocus({ hash, nonce: Date.now() })}
+              onClose={closeDetail}
+              onTarget={setDetail}
+              roleOf={roleOf}
             />
-          </>
-        )}
-        {detail ? (
-          <GithubDetail
-            repoId={repo.id}
-            target={detail}
-            branches={branches}
-            status={github ?? null}
-            repoUrl={snapshot?.github?.url ?? null}
-            snapshot={snapshot ?? null}
-            now={now}
-            onClose={closeDetail}
-            onTarget={setDetail}
-            roleOf={roleOf}
-          />
-        ) : null}
-      </section>
+          ) : null}
+        </section>
+      </PersonKeyContext.Provider>
     </GithubContext.Provider>
   );
 }

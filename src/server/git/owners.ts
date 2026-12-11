@@ -4,6 +4,7 @@
 // weighted towards the newest ones, with one `git log` per branch that is
 // cached by (tip, default tip) so a refresh only re-reads branches that moved.
 import type { Branch, BranchContributor, BranchOwnership, PrAuthor } from "../../shared/types.ts";
+import { groupIdentities, identityKey } from "../../shared/identity.ts";
 import { gitOrNull } from "./exec.ts";
 import { FIELD, RECORD } from "./parse.ts";
 
@@ -42,22 +43,23 @@ export function parseOwnerLog(out: string): AuthoredCommit[] {
   return list;
 }
 
-function identity(c: { name: string; email: string }): string {
-  return c.email ? c.email.toLowerCase() : "name:" + c.name.toLowerCase();
-}
 
 /**
  * Ranks the authors of a branch's unique commits (newest first). Every commit
  * counts, but recent ones count more (the weight halves every
  * HALF_LIFE_COMMITS commits), so the owner is whoever is pushing the branch
  * forward now rather than whoever wrote most of it long ago. Ties go to the
- * most recent author. Returns null when there are no commits.
+ * most recent author. Identities of one person (shared/identity.ts) are
+ * merged. Returns null when there are no commits.
  */
 export function rankContributors(commits: readonly AuthoredCommit[]): { owner: BranchContributor; others: BranchContributor[] } | null {
   if (commits.length === 0) return null;
   const byId = new Map<string, BranchContributor & { score: number }>();
+  // One person under several git identities (two emails, same name) counts once.
+  const person = groupIdentities(commits);
   commits.forEach((c, i) => {
-    const id = identity(c);
+    const key = identityKey(c);
+    const id = person.get(key) ?? key;
     const weight = Math.pow(0.5, i / HALF_LIFE_COMMITS);
     const cur = byId.get(id);
     if (cur) {

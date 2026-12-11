@@ -125,8 +125,9 @@ hiding a repo and showing it again restores that set's split.
 ### Contributor filter
 
 The pane header lists the repo's contributors as toggle chips (authors of the
-loaded commits plus branch owners, grouped by email like the owner logic; a PR
-author known only by login joins the matching author). Everyone is on by
+loaded commits plus branch owners, grouped into people like the owner logic,
+so one person with two emails is one chip; a PR author known only by login
+joins the matching author). Everyone is on by
 default; "All" turns everyone back on. Right-click on a chip shows only that
 person; right-click again on the same chip turns everyone back on. Turning people off never moves
 anything: what only they touched is drawn in a faint grey (`--lane-dim`).
@@ -204,7 +205,10 @@ too.
 The server derives it (`src/server/git/owners.ts`) from the branch's unique
 commits: `git log --no-merges <tip> ^<default> ^<integration branches>` (develop,
 staging, prod..., so a feature cut from develop does not own develop's work),
-at most 200 commits. Authors are grouped by email and weighted towards the
+at most 200 commits. Authors are grouped into people (`src/shared/identity.ts`:
+identities sharing a name, a GitHub login or an email local part, case and
+spaces ignored, are one person, so a personal and a work email count once)
+and weighted towards the
 newest commits (the weight halves every 4 commits), so the owner is who is
 pushing the branch now, not who wrote most of it long ago. A branch with no
 unique commits falls back to its tip commit's author, or to its PR author when

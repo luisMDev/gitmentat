@@ -1,13 +1,21 @@
-import type { CSSProperties } from "react";
+import { createContext, useContext, type CSSProperties } from "react";
 import type { BranchContributor, BranchOwnership } from "../../shared/types.ts";
 import { ago, relativeTime } from "../format.ts";
 import { contributorKey, initials, personHue, shortName } from "../ownerModel.ts";
 import { cn } from "../lib/utils.ts";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
 
+/**
+ * Key of the person behind a git identity, for avatar colors: a repo pane
+ * provides its contributor grouping so one person with several emails gets
+ * one color everywhere. Defaults to the identity's own key.
+ */
+export const PersonKeyContext = createContext<(c: BranchContributor) => string>(contributorKey);
+
 export function OwnerAvatar({ person, className }: { person: BranchContributor; className?: string }) {
+  const keyOf = useContext(PersonKeyContext);
   return (
-    <span className={cn("owner-avatar", className)} style={{ "--hue": personHue(contributorKey(person)) } as CSSProperties} aria-hidden="true">
+    <span className={cn("owner-avatar", className)} style={{ "--hue": personHue(keyOf(person)) } as CSSProperties} aria-hidden="true">
       {initials(person.name)}
     </span>
   );
