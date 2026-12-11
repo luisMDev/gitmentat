@@ -1,17 +1,18 @@
 // Contributor filter: who worked in a repo, and which parts of the graph an
 // active set of people touched. Pure functions, so the rules are easy to test.
 //
-// People are grouped the same way as branch owners: by email (lower case),
-// else by login or name. A branch owner known only by a GitHub login (a PR
-// author) joins the commit author it plausibly is (same name, noreply address,
-// or email local part).
+// People are grouped the same way as branch owners (src/shared/identity.ts):
+// identities sharing a name, a GitHub login or an email local part are one
+// person, so a personal and a work email, or a PR author known only by login,
+// show as one chip.
 
 import type { Branch, BranchContributor, Commit } from "../../shared/types.ts";
+import { groupIdentities, identityKey, type PersonIdentity } from "../../shared/identity.ts";
 import type { GraphLayout } from "./lanes.ts";
 import type { DisplayItem } from "./segments.ts";
 
 export interface Contributor {
-  /** Stable identity: lower-case email, else login or name. */
+  /** Stable identity: the smallest raw key (lower-case email, else login or name) of the person's identities. */
   key: string;
   name: string;
   email: string;
@@ -31,26 +32,29 @@ export interface Contributors {
   keyOfPerson: (c: BranchContributor) => string;
 }
 
-const commitKey = (c: Pick<Commit, "author" | "authorEmail">) => (c.authorEmail || c.author).toLowerCase();
-const personKey = (c: BranchContributor) => (c.authorEmail || c.login || c.name).toLowerCase();
-
-/** True when a git identity is plausibly the GitHub user `login`. */
-function matchesLogin(p: { name: string; email: string }, login: string): boolean {
-  const l = login.toLowerCase();
-  if (p.name.toLowerCase() === l) return true;
-  const email = p.email.toLowerCase();
-  const at = email.indexOf("@");
-  if (at <= 0) return false;
-  const local = email.slice(0, at);
-  if (email.slice(at + 1) === "users.noreply.github.com") return local === l || local.endsWith("+" + l);
-  return local === l;
-}
+const commitIdentity = (c: Pick<Commit, "author" | "authorEmail">): PersonIdentity => ({ name: c.author, email: c.authorEmail });
+const personIdentity = (c: BranchContributor): PersonIdentity => ({ name: c.name, email: c.authorEmail, login: c.login });
 
 export function repoContributors(commits: readonly Commit[], branches: readonly Branch[]): Contributors {
+  // Group every identity seen (commit authors, branch owners and contributors)
+  // into people, with the same rules as the server's branch owners.
+  const ids: PersonIdentity[] = commits.map(commitIdentity);
+  for (const b of branches) {
+    const o = b.owner;
+    if (o) for (const c of [o.owner, ...o.others]) ids.push(personIdentity(c));
+  }
+  const group = groupIdentities(ids);
+  const canon = (p: PersonIdentity) => {
+    const raw = identityKey(p);
+    return group.get(raw) ?? raw;
+  };
+  const keyOfCommit = (c: Pick<Commit, "author" | "authorEmail">) => canon(commitIdentity(c));
+  const keyOfPerson = (c: BranchContributor) => canon(personIdentity(c));
+
   const byKey = new Map<string, Contributor>();
   // Newest first in the snapshot, so the first commit seen carries the current name.
   for (const c of commits) {
-    const key = commitKey(c);
+    const key = keyOfCommit(c);
     const p = byKey.get(key);
     if (p) {
       p.commits++;
@@ -59,27 +63,11 @@ export function repoContributors(commits: readonly Commit[], branches: readonly 
       byKey.set(key, { key, name: c.author || c.authorEmail, email: c.authorEmail, login: null, commits: 1, lastActivity: c.authorTime });
     }
   }
-  const alias = new Map<string, string>();
-  const resolve = (c: BranchContributor): string => {
-    const key = personKey(c);
-    if (byKey.has(key)) return key;
-    const known = alias.get(key);
-    if (known) return known;
-    if (!c.authorEmail && c.login) {
-      for (const p of byKey.values()) {
-        if (matchesLogin(p, c.login)) {
-          alias.set(key, p.key);
-          return p.key;
-        }
-      }
-    }
-    return key;
-  };
   for (const b of branches) {
     const o = b.owner;
     if (!o) continue;
     for (const c of [o.owner, ...o.others]) {
-      const key = resolve(c);
+      const key = keyOfPerson(c);
       const p = byKey.get(key);
       if (p) {
         if (!p.login && c.login) p.login = c.login;
@@ -89,7 +77,7 @@ export function repoContributors(commits: readonly Commit[], branches: readonly 
     }
   }
   const people = [...byKey.values()].sort((a, b) => b.commits - a.commits || b.lastActivity - a.lastActivity || a.name.localeCompare(b.name));
-  return { people, keyOfCommit: commitKey, keyOfPerson: resolve };
+  return { people, keyOfCommit, keyOfPerson };
 }
 
 export interface Highlight {
@@ -151,4 +139,19 @@ export function highlight(input: HighlightInput): Highlight {
     if (rowActive[i] || (b && !isKey(b) && byPeople(b))) laneActive.add(row.color);
   });
   return { rowActive, laneActive, branchActive };
+}
+
+/** True when `key` is the only person turned on. */
+export function isSolo(people: readonly string[], off: ReadonlySet<string>, key: string): boolean {
+  return people.includes(key) && people.every((k) => (k === key) !== off.has(k));
+}
+
+/**
+ * Right-click on a contributor chip: show only that person (everyone else
+ * off), or, when they already are the only one on, turn everyone back on.
+ * Returns the new list of people turned off.
+ */
+export function soloToggle(people: readonly string[], off: ReadonlySet<string>, key: string): string[] {
+  if (!people.includes(key) || isSolo(people, off, key)) return [];
+  return people.filter((k) => k !== key);
 }

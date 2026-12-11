@@ -15,6 +15,7 @@ import { GraphCell, LANE_WIDTH, ROW_HEIGHT, graphWidth, type CommitMarker } from
 import { RefLabel } from "./RefLabel.tsx";
 import { Icon } from "./Icon.tsx";
 import { Button } from "./ui/button.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
 import { cn } from "../lib/utils.ts";
 
 /** Widest graph drawn; lanes beyond this are clipped. */
@@ -87,12 +88,10 @@ function runTitle(commits: readonly Commit[]): string {
 }
 
 /** Short word for a label-less boundary row, since messages are hidden. */
-function KindTag({ commit, reasons }: { commit: Commit; reasons: readonly BoundaryReason[] | undefined }) {
+function KindTag({ reasons }: { reasons: readonly BoundaryReason[] | undefined }) {
   if (!reasons) return null;
-  if (reasons.includes("merge")) {
-    const name = mergedBranchName(commit.subject);
-    return <span className="commit-kind">{name ? "merged " + name : "merge"}</span>;
-  }
+  // Merge rows stay blank: their message shows in a tooltip on the row instead.
+  if (reasons.includes("merge")) return null;
   if (reasons.includes("ci")) return <span className="commit-kind is-bad">CI failed here</span>;
   if (reasons.includes("fork")) return <span className="commit-kind">fork</span>;
   if (reasons.includes("root")) return <span className="commit-kind">first commit</span>;
@@ -321,7 +320,9 @@ export function CommitGraph(props: Props) {
         +{folded.commits.length}
       </span>
     ) : null;
-    rows.push(
+    // A label-less merge row in the grouped graph: blank, its message in a tooltip.
+    const mergeTip = compact && commitLabels.length === 0 && !inRun && !folded && (reasons.get(c.hash)?.includes("merge") ?? false);
+    const rowEl = (
       <div
         key={c.hash}
         className={cn(
@@ -335,14 +336,17 @@ export function CommitGraph(props: Props) {
           isSel && "is-selected",
           folded && "is-folded",
           dim && "is-dimmed",
+          mergeTip && "is-merge-tip",
         )}
         style={style}
         title={
-          folded
-            ? c.subject + "\n" + c.author + " · " + fullDate(c.authorTime) + " · " + shortHash(c.hash) + "\n\n+ " + runTitle(folded.commits)
-            : compact
-              ? c.subject + "\n" + c.author + " · " + fullDate(c.authorTime) + " · " + shortHash(c.hash)
-              : undefined
+          mergeTip
+            ? undefined
+            : folded
+              ? c.subject + "\n" + c.author + " · " + fullDate(c.authorTime) + " · " + shortHash(c.hash) + "\n\n+ " + runTitle(folded.commits)
+              : compact
+                ? c.subject + "\n" + c.author + " · " + fullDate(c.authorTime) + " · " + shortHash(c.hash)
+                : undefined
         }
         role={folded ? "button" : undefined}
         tabIndex={folded ? 0 : undefined}
@@ -380,7 +384,7 @@ export function CommitGraph(props: Props) {
           ) : null}
           {compact && commitLabels.length === 0 && !inRun ? (
             <>
-              <KindTag commit={c} reasons={reasons.get(c.hash)} />
+              <KindTag reasons={reasons.get(c.hash)} />
               <SyncTag cls={syncClass.get(c.hash)} />
             </>
           ) : null}
@@ -406,7 +410,24 @@ export function CommitGraph(props: Props) {
             </span>
           </>
         )}
-      </div>,
+      </div>
+    );
+    rows.push(
+      mergeTip ? (
+        <Tooltip key={c.hash}>
+          <TooltipTrigger asChild>{rowEl}</TooltipTrigger>
+          <TooltipContent side="bottom" align="start" alignOffset={gw} className="max-w-md">
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="font-medium break-words">{c.subject}</span>
+              <span className="opacity-70">
+                {shortHash(c.hash)} · {c.author} · {relativeTime(c.authorTime * 1000, now)}
+              </span>
+            </div>
+          </TooltipContent>
+        </Tooltip>
+      ) : (
+        rowEl
+      ),
     );
   }
 

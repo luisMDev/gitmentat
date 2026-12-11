@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { highlight, repoContributors } from "../src/web/graph/contributors.ts";
+import { highlight, isSolo, repoContributors, soloToggle } from "../src/web/graph/contributors.ts";
 import { computeGraph } from "../src/web/graph/lanes.ts";
 import { displayItems, graphNode, segmentCommits } from "../src/web/graph/segments.ts";
 import { rowOwners } from "../src/web/graph/grouping.ts";
@@ -126,5 +126,36 @@ describe("pane layout", () => {
     expect(validPaneLayout({ a: 0, b: 100 }, ["a", "b"])).toBeNull();
     expect(validPaneLayout("junk", ["a", "b"])).toBeNull();
     expect(validPaneLayout(null, ["a"])).toBeNull();
+  });
+});
+
+describe("contributor solo (right-click)", () => {
+  const keys = ["ana", "bo", "cy"];
+
+  test("from everyone on, it shows only that person", () => {
+    expect(soloToggle(keys, new Set(), "bo")).toEqual(["ana", "cy"]);
+  });
+
+  test("it turns that person on even when they were off", () => {
+    expect(soloToggle(keys, new Set(["bo", "cy"]), "bo")).toEqual(["ana", "cy"]);
+  });
+
+  test("on the person already shown alone, it restores everyone", () => {
+    const off = new Set(["ana", "cy"]);
+    expect(isSolo(keys, off, "bo")).toBe(true);
+    expect(soloToggle(keys, off, "bo")).toEqual([]);
+  });
+
+  test("on another person while one is solo, it switches the solo", () => {
+    expect(soloToggle(keys, new Set(["ana", "cy"]), "ana")).toEqual(["bo", "cy"]);
+  });
+
+  test("a partial selection is not a solo", () => {
+    expect(isSolo(keys, new Set(["cy"]), "bo")).toBe(false);
+    expect(soloToggle(keys, new Set(["cy"]), "bo")).toEqual(["ana", "cy"]);
+  });
+
+  test("an unknown key restores everyone", () => {
+    expect(soloToggle(keys, new Set(["ana"]), "zed")).toEqual([]);
   });
 });
