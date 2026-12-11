@@ -1,7 +1,8 @@
 import * as React from "react";
 import { useAppState, type ServerExit } from "./store.ts";
 import { useLocalStorage, useNow } from "./hooks.ts";
-import { AddRepoForm, TopBar } from "./components/TopBar.tsx";
+import { TopBar } from "./components/TopBar.tsx";
+import { AddRepoPanel, useFolderBrowser } from "./components/AddRepo.tsx";
 import { RepoPane } from "./components/RepoPane.tsx";
 import { cn } from "./lib/utils.ts";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./components/ui/resizable.tsx";
@@ -191,6 +192,7 @@ export function App() {
   const stale = state.loaded && !state.connected && !state.serverExit;
   const [error, setError] = React.useState<string | null>(null);
   const [removing, setRemoving] = React.useState<{ repo: RepoEntry; project: Project } | null>(null);
+  const browser = useFolderBrowser(active?.id);
   // Every repository is watched by the server whatever tab is open, so the
   // summaries of the other tabs come from data the client already has.
   const summaries = React.useMemo(() => {
@@ -236,8 +238,8 @@ export function App() {
             <h1 className="mb-2 text-xl font-semibold tracking-tight">
               {state.repos.length === 0 ? "Track a repository" : "Add repositories to " + (active?.name ?? "this tab")}
             </h1>
-            <p className="mb-5 text-muted-foreground">Paste the absolute path of a git repository. Every worktree of it shows up in one graph.</p>
-            <AddRepoForm key={active?.id} autoFocus projectId={active?.id} others={others} />
+            <p className="mb-5 text-muted-foreground">Pick a git repository, or a folder that holds several. Every worktree of a repository shows up in one graph.</p>
+            <AddRepoPanel key={active?.id} autoFocus projectId={active?.id} others={others} onBrowse={browser.open} />
           </EmptyCard>
         ) : (
           <div className="flex min-h-0 min-w-0 flex-1 gap-3">
@@ -275,6 +277,7 @@ export function App() {
           </div>
         )}
       </main>
+      {browser.dialog}
       <RemoveRepoDialog target={removing} projects={state.projects} onClose={() => setRemoving(null)} onError={setError} />
     </div>
   );

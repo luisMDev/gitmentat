@@ -2,6 +2,7 @@ import { watch, type FSWatcher } from "node:fs";
 import type { RepoEntry, RepoSnapshot, RepoSyncState, Settings } from "../shared/types.ts";
 import { git } from "./git/exec.ts";
 import { gitCommonDir } from "./git/repoRoot.ts";
+import { isWslPath } from "../shared/wslPath.ts";
 import { OwnerCache } from "./git/owners.ts";
 import { buildSnapshot, fingerprint } from "./git/snapshot.ts";
 
@@ -92,6 +93,10 @@ export class RepoWatcher {
   }
 
   private async watchGitDir(): Promise<void> {
+    // File events do not cross from a WSL distro to Windows (the UNC share is
+    // served over 9P without change notifications): WSL repositories rely on
+    // the fingerprint poll alone.
+    if (isWslPath(this.repo.path)) return;
     try {
       const dir = await gitCommonDir(this.repo.path);
       this.fsWatcher = watch(dir, { recursive: true }, (_event, filename) => {

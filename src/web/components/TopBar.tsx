@@ -4,12 +4,12 @@ import type { Project, RepoEntry, Settings } from "../../shared/types.ts";
 import type { ProjectSummary } from "../projectSummary.ts";
 import { Logo } from "./Logo.tsx";
 import { ProjectTabs } from "./ProjectTabs.tsx";
+import { AddRepoPanel, useFolderBrowser } from "./AddRepo.tsx";
 import { api } from "../api.ts";
 import { useTheme, type ThemeChoice } from "../theme.ts";
 import { setClassicGraph, setFoldStyle, setGraphMessages, useGraphView, type FoldStyle } from "../graphMode.ts";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./ui/button.tsx";
-import { Input } from "./ui/input.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select.tsx";
 import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group.tsx";
@@ -35,90 +35,6 @@ interface Props {
   connected: boolean;
   /** The desktop app reported that the server process exited. */
   serverStopped?: boolean;
-}
-
-/**
- * Adds a repository to a project by path. With `others`, also lists tracked
- * repositories the project lacks, to add with one click.
- */
-export function AddRepoForm({
-  autoFocus = false,
-  onAdded,
-  projectId,
-  others = [],
-}: {
-  autoFocus?: boolean;
-  onAdded?: () => void;
-  /** Project to add to; the active one when omitted. */
-  projectId?: string | null;
-  others?: RepoEntry[];
-}) {
-  const [path, setPath] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submit = async (e: { preventDefault(): void }) => {
-    e.preventDefault();
-    if (!path.trim()) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api.addRepo(path.trim(), projectId ?? undefined);
-      setPath("");
-      onAdded?.();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const addExisting = async (r: RepoEntry) => {
-    setBusy(true);
-    setError(null);
-    try {
-      await api.addRepo(r.path, projectId ?? undefined);
-      onAdded?.();
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <form className="flex flex-col gap-2" onSubmit={submit}>
-      <div className="flex gap-2">
-        <Input
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-          placeholder="/absolute/path/to/repo"
-          aria-label="Repository path"
-          spellCheck={false}
-          autoFocus={autoFocus}
-          className="font-mono text-xs"
-        />
-        <Button type="submit" disabled={busy || !path.trim()}>
-          {busy ? "Adding…" : "Add"}
-        </Button>
-      </div>
-      {error ? (
-        <p className="text-xs text-danger" role="alert">
-          {error}
-        </p>
-      ) : null}
-      {others.length ? (
-        <div className="mt-1 flex flex-col gap-1.5">
-          <span className="text-xs text-muted-foreground">Or one you already track in another tab:</span>
-          <div className="flex flex-wrap gap-1">
-            {others.map((r) => (
-              <Button key={r.id} type="button" variant="outline" size="xs" disabled={busy} title={r.path} onClick={() => void addExisting(r)}>
-                <Plus />
-                {r.name}
-              </Button>
-            ))}
-          </div>
-        </div>
-      ) : null}
-    </form>
-  );
 }
 
 /**
@@ -279,24 +195,40 @@ function SettingsPopover({ settings }: { settings: Settings | null }) {
 
 function AddRepoPopover({ projectId, projectName, others }: { projectId: string | null; projectName: string; others: RepoEntry[] }) {
   const [open, setOpen] = useState(false);
+  // The folder browser lives outside the popover, which closes when it opens.
+  const browser = useFolderBrowser(projectId);
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <PopoverTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="Add repository">
-              <Plus />
-            </Button>
-          </PopoverTrigger>
-        </TooltipTrigger>
-        <TooltipContent>Add a repository to {projectName}</TooltipContent>
-      </Tooltip>
-      <PopoverContent align="end" className="w-96 p-4">
-        <p className="text-sm font-medium">Add a repository to {projectName}</p>
-        <p className="text-xs text-muted-foreground">Absolute path of a git repository; all its worktrees share one graph.</p>
-        <AddRepoForm autoFocus projectId={projectId} others={others} onAdded={() => setOpen(false)} />
-      </PopoverContent>
-    </Popover>
+    <>
+      <Popover open={open} onOpenChange={setOpen}>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <PopoverTrigger asChild>
+              <Button variant="ghost" size="icon-sm" aria-label="Add repository">
+                <Plus />
+              </Button>
+            </PopoverTrigger>
+          </TooltipTrigger>
+          <TooltipContent>Add a repository to {projectName}</TooltipContent>
+        </Tooltip>
+        <PopoverContent align="end" className="w-96 gap-3 p-4">
+          <div>
+            <p className="text-sm font-medium">Add a repository to {projectName}</p>
+            <p className="text-xs text-muted-foreground">Pick a git repository, or a folder that holds several; all worktrees of a repository share one graph.</p>
+          </div>
+          <AddRepoPanel
+            autoFocus
+            projectId={projectId}
+            others={others}
+            onAdded={() => setOpen(false)}
+            onBrowse={(req) => {
+              setOpen(false);
+              browser.open(req);
+            }}
+          />
+        </PopoverContent>
+      </Popover>
+      {browser.dialog}
+    </>
   );
 }
 

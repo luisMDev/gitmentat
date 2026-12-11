@@ -3,6 +3,8 @@ import { join, normalize } from "node:path";
 import { MAX_COMMIT_LIMIT, type Settings } from "../shared/types.ts";
 import { registerAnnotator } from "./annotations.ts";
 import { InvalidRepoError } from "./git/repoRoot.ts";
+import { BrowseError, browsePlaces, listDirectory, listWsl } from "./fs/browse.ts";
+import { isValidDistroName } from "../shared/wslPath.ts";
 import { AgentsLayer } from "./agents/layer.ts";
 import { GithubLayer } from "./github/layer.ts";
 import { Hub, NotFoundError } from "./hub.ts";
@@ -104,6 +106,20 @@ async function handleApi(req: Request, url: URL, origin: string | null): Promise
   const ok = (data: unknown, status = 200) => json(data, status, origin);
 
   if (parts[0] === "health" && method === "GET") return ok({ ok: true, configPath: hub.configPath });
+
+  // Folder browser for "Add repository" (the web UI, and WSL folders in the desktop app).
+  if (parts[0] === "fs" && method === "GET") {
+    if (parts[1] === "places" && !parts[2]) return ok(await browsePlaces());
+    if (parts[1] === "list" && !parts[2]) {
+      const hidden = url.searchParams.get("hidden") === "1";
+      const distro = url.searchParams.get("wsl");
+      if (distro !== null) {
+        if (!isValidDistroName(distro)) return ok({ error: "Invalid WSL distro name." }, 400);
+        return ok(await listWsl(distro, null, hidden));
+      }
+      return ok(await listDirectory(url.searchParams.get("path") ?? "", hidden));
+    }
+  }
 
   if (parts[0] === "settings") {
     if (method === "GET") return ok(hub.settings);
@@ -235,7 +251,8 @@ const server = Bun.serve({
       try {
         return await handleApi(req, url, origin);
       } catch (e) {
-        if (e instanceof InvalidRepoError) return json({ error: e.message }, 400, origin);
+        if (e instanceof InvalidRepoError) return json({ error: e.message, code: e.code }, 400, origin);
+        if (e instanceof BrowseError) return json({ error: e.message }, e.status, origin);
         if (e instanceof NotFoundError || e instanceof UnknownProjectError) return json({ error: e.message }, 404, origin);
         if (e instanceof ProjectError) return json({ error: e.message }, 400, origin);
         console.error("[api]", e);

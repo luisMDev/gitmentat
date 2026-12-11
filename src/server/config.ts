@@ -10,11 +10,22 @@ import {
   type ProjectsState,
   type StoredProject,
 } from "../shared/projects.ts";
+import { parseWslPath, posixBasename, type WslLocation } from "../shared/wslPath.ts";
 
 /** Config file location. GIT_AGENT_TREE_CONFIG overrides it (used by tests). */
 export const CONFIG_PATH =
   process.env.GIT_AGENT_TREE_CONFIG ??
   join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "git-agent-tree", "config.json");
+
+/**
+ * A tracked repository in the config file. `wsl` repeats, for people reading
+ * the file, the distro and Linux path of a WSL repository; `path` (its UNC
+ * form) stays the source of truth.
+ */
+interface StoredRepo {
+  path: string;
+  wsl?: WslLocation;
+}
 
 interface ConfigFile {
   version: 1;
@@ -22,7 +33,7 @@ interface ConfigFile {
    * Every tracked repository: the union of the projects' repositories. Kept in
    * the file so older versions of the app, which know no projects, still read it.
    */
-  repos: { path: string }[];
+  repos: StoredRepo[];
   settings: Settings;
   /** Project tabs. Missing in configs written before tabs existed (see loadProjects). */
   projects: StoredProject[];
@@ -38,7 +49,14 @@ export function repoIdFor(path: string): string {
 }
 
 export function repoEntryFor(path: string): RepoEntry {
+  const wsl = parseWslPath(path);
+  if (wsl) return { id: repoIdFor(path), path, name: posixBasename(wsl.linuxPath), wsl };
   return { id: repoIdFor(path), path, name: basename(path) };
+}
+
+function storedRepo(path: string): StoredRepo {
+  const wsl = parseWslPath(path);
+  return wsl ? { path, wsl } : { path };
 }
 
 function sanitizeSettings(input: Partial<Settings> | undefined): Settings {
@@ -86,7 +104,7 @@ export class ConfigStore {
   private static toFile(projects: ProjectsState, settings: Settings): ConfigFile {
     return {
       version: 1,
-      repos: trackedRepos(projects).map((path) => ({ path })),
+      repos: trackedRepos(projects).map(storedRepo),
       settings,
       projects: projects.projects,
       activeProjectId: projects.activeId,

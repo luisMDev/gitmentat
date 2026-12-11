@@ -46,7 +46,7 @@ bun install
 bun run dev          # Bun server on :4317 + Vite on :5317
 ```
 
-Open http://localhost:5317 and add a repository by its absolute path.
+Open http://localhost:5317 and add a repository (see [Adding repositories](#adding-repositories)).
 
 Other scripts:
 
@@ -76,6 +76,8 @@ Other scripts:
 | `GAT_GITHUB_TOKEN` | | GitHub token to use instead of `gh auth token` (mostly for testing). |
 | `GAT_AGENTS` | | `0` turns the agents layer off. |
 | `GAT_AGENTS_POLL_MS` | `3000` | Agents poll interval (min 1000). |
+| `GAT_WSL` | on for Windows | `1` turns WSL support on elsewhere (inside WSL2, through `wsl.exe` interop; handy for development), `0` turns it off. |
+| `GAT_WSL_EXE` | `wsl.exe` | The `wsl.exe` to run. |
 | `ORCA_CLI_COMMAND` | | Orca CLI path; else `orca` / `orca-ide` on PATH, else `~/.orca/cli/bin/orca`. |
 | `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | `~/.claude`, `~/.codex` | Where the agents' session files are read. |
 
@@ -101,6 +103,55 @@ they are http(s) (`src/web/urls.ts`, `ExternalLink`).
 ```
 
 `fetchIntervalSec: 0` turns automatic fetching off.
+
+A repository inside WSL is stored by its UNC path, and the `repos` list also
+spells out the distro and the Linux path:
+
+```json
+{ "path": "\\\\wsl.localhost\\Ubuntu\\home\\me\\code\\app", "wsl": { "distro": "Ubuntu", "linuxPath": "/home/me/code/app" } }
+```
+
+### Adding repositories
+
+The **+** button in the top bar (and the empty tab) adds repositories without
+typing a path:
+
+- **Desktop app**: *Choose a folder…* opens the system folder picker
+  (`tauri-plugin-dialog`, several folders at once).
+- **Desktop app on Windows**: *From WSL* lists the installed distros
+  (`wsl.exe -l -q`; `docker-desktop*` are left out). A distro opens the in-app
+  folder browser in that distro's home.
+- **Browser** (`bun run dev`): *Browse folders…* opens the in-app folder
+  browser on the server's file system; pasting a path is still there, as a
+  second option.
+
+The folder browser lists folders through the server (`GET /api/fs/list`),
+marks git repositories (a `.git` file or folder) and adds the ones you tick,
+from any number of folders. Picking a folder that is not a repository says
+so; if it holds repositories directly, the browser opens on it with those
+selected.
+
+![Folder browser inside a WSL distro](screenshots/add-repo/wsl-folder-browser.png)
+
+#### WSL repositories
+
+On Windows a repository inside WSL is tracked as
+`\\wsl.localhost\<distro>\<linux path>` (the Windows folder picker gives the
+same kind of path when you browse into *Linux* in Explorer; `\\wsl$\...` is
+accepted too). Git for it runs inside the distro:
+
+```text
+wsl.exe -d <distro> --exec env GIT_OPTIONAL_LOCKS=0 ... git -C <linux path> <args>
+```
+
+Running the distro's own git on its own file system is fast; Windows git
+over the UNC path goes through WSL's 9P file server, where `git status` on a
+large working tree is slow, and trips over `safe.directory` ownership
+checks. Each call costs about 0.1 s of `wsl.exe` start-up, small next to that.
+File change events do not cross from WSL to Windows, so WSL repositories are
+refreshed by the 2-second fingerprint poll only. The distro needs `git`
+installed; folder listings run one small `sh` script per folder in the
+distro.
 
 ### Project tabs
 
@@ -327,7 +378,7 @@ src/web/index.css          Design tokens (light/dark liquid glass theme) and Tai
 | Method | Path | Body |
 | --- | --- | --- |
 | GET | `/api/repos` | |
-| POST | `/api/repos` | `{ "path": "/abs/path", "projectId"?: "..." }`; resolves to the main worktree's top level, 400 if not a repo; added to the active tab unless `projectId` names another |
+| POST | `/api/repos` | `{ "path": "/abs/path", "projectId"?: "..." }`; resolves to the main worktree's top level, 400 if not a repo (`code: "not_a_repo"`); added to the active tab unless `projectId` names another |
 | DELETE | `/api/repos/:id` | Stop tracking: removes the repo from every tab |
 | GET | `/api/projects` | Project tabs, in order |
 | POST | `/api/projects` | `{ "name"?: "..." }` creates a tab and opens it |
@@ -342,6 +393,9 @@ src/web/index.css          Design tokens (light/dark liquid glass theme) and Tai
 | POST | `/api/repos/:id/github` | Poll GitHub for this repo now |
 | GET | `/api/repos/:id/github/checks/:sha` | Every check of one commit (the detail panel uses it when the polled list was cut short) |
 | GET/PUT | `/api/settings` | `{ "fetchIntervalSec": 60, "commitLimit": 400 }` |
+| GET | `/api/fs/places` | Where the folder browser starts: `{ platform, roots, wslDistros }` |
+| GET | `/api/fs/list?path=...` | Subfolders of a folder (`path` empty: home; a WSL UNC path lists inside the distro); `hidden=1` includes dot folders. `{ path, parent, isRepo, entries: [{ name, path, isRepo }], truncated }` |
+| GET | `/api/fs/list?wsl=<distro>` | Same, for the home folder of the distro's default user |
 
 WebSocket `/ws` pushes `repos`, `snapshot`, `sync` and `github` messages (see
 `ServerMessage` in `src/shared/types.ts`).
@@ -575,9 +629,9 @@ and publishes a GitHub Release marked as latest:
   load in the webview; http(s) URLs are handed to the system browser
   (`tauri-plugin-opener`, from Rust). Under WSL2 that is the Windows default
   browser.
-- **Security**: the webview gets no IPC permissions at all
-  (`src-tauri/capabilities/main.json` is empty): starting the server and
-  opening links happen natively. The CSP allows scripts, styles, fonts and
+- **Security**: the webview's only IPC permission is `dialog:allow-open`
+  (`src-tauri/capabilities/main.json`), for the folder picker of "Add
+  repository"; starting the server and opening links happen natively. The CSP allows scripts, styles, fonts and
   images from the app itself only, and connections to `http://127.0.0.1:*`
   and `ws://127.0.0.1:*`. The server accepts the webview's origin
   (`tauri://localhost`, or `http(s)://tauri.localhost` on Windows) and keeps

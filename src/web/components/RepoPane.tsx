@@ -358,6 +358,18 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
           <header className="pane-header">
             <div className="flex min-w-0 items-center gap-2">
               <h2 className="truncate text-base font-semibold tracking-tight">{repo.name}</h2>
+              {repo.wsl ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span className="shrink-0 rounded-full bg-black/[0.05] px-2 py-0.5 text-[11px] font-medium text-muted-foreground ring-1 ring-foreground/10 dark:bg-white/[0.06]">
+                      WSL
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    In WSL ({repo.wsl.distro}): {repo.wsl.linuxPath}. Git runs inside the distro.
+                  </TooltipContent>
+                </Tooltip>
+              ) : null}
               {snapshot?.github ? (
                 <Tooltip>
                   <TooltipTrigger asChild>

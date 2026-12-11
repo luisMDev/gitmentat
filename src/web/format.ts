@@ -1,3 +1,5 @@
+import { parseWslPath } from "../shared/wslPath.ts";
+
 /** Compact relative time: "now", "5m", "3h", "4d", "2w", "3mo", "2y". */
 export function relativeTime(fromMs: number, nowMs: number): string {
   const s = Math.max(0, Math.round((nowMs - fromMs) / 1000));
@@ -35,5 +37,8 @@ export function shortHash(hash: string): string {
 
 /** Replaces the home directory prefix with "~" for display. */
 export function displayPath(path: string): string {
+  // WSL repositories: "Ubuntu:~/code/repo" instead of the UNC path.
+  const wsl = parseWslPath(path);
+  if (wsl) return wsl.distro + ":" + wsl.linuxPath.replace(/^\/home\/[^/]+/, "~");
   return path.replace(/^\/home\/[^/]+/, "~");
 }

@@ -1,6 +1,8 @@
 // Types shared by the server and the frontend. This module must stay free of
 // runtime dependencies on Node, Bun or the DOM.
 
+import type { WslLocation } from "./wslPath.ts";
+
 export type RepoId = string;
 
 /** A tracked repository as stored in the config file. */
@@ -10,6 +12,11 @@ export interface RepoEntry {
   path: string;
   /** Display name, the directory name of `path`. */
   name: string;
+  /**
+   * Set for a repository inside a WSL distribution: `path` is then its
+   * "\\wsl.localhost\<distro>\..." UNC path and git runs inside the distro.
+   */
+  wsl?: WslLocation;
 }
 
 /** A project tab: a named, ordered group of tracked repositories. */
@@ -425,6 +432,8 @@ export type ServerMessage =
 
 export interface ApiError {
   error: string;
+  /** Machine-readable reason, e.g. "not_a_repo" when adding a folder that is not a git repository. */
+  code?: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -433,3 +442,35 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export const MAX_COMMIT_LIMIT = 20000;
+
+/** A subfolder in a folder listing of the in-app folder browser. */
+export interface DirEntry {
+  name: string;
+  /** Full path; a "\\wsl.localhost\<distro>\..." UNC path for folders inside WSL. */
+  path: string;
+  /** Holds a ".git" file or directory: the top level of a git repository (or worktree). */
+  isRepo: boolean;
+}
+
+/** GET /api/fs/list: the subfolders of one folder, repositories first. */
+export interface DirListing {
+  /** The folder listed (symlinks resolved). */
+  path: string;
+  /** Its parent, or null at a root. */
+  parent: string | null;
+  /** The folder itself is the top level of a git repository. */
+  isRepo: boolean;
+  entries: DirEntry[];
+  /** Entries left out because the folder has too many. */
+  truncated: number;
+}
+
+/** GET /api/fs/places: where the folder browser can start. */
+export interface BrowsePlaces {
+  /** process.platform of the server. */
+  platform: string;
+  /** Local starting points: the home folder, then "/" or the Windows drives. */
+  roots: { name: string; path: string }[];
+  /** Installed WSL distros; empty unless the server runs on Windows with WSL. */
+  wslDistros: string[];
+}

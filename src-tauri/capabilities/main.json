@@ -1,9 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The main window. It gets no IPC permissions: the UI talks to the server only over HTTP/WebSocket on 127.0.0.1, and the native side starts the server and opens external links itself.",
+  "description": "The main window. The UI talks to the server only over HTTP/WebSocket on 127.0.0.1, and the native side starts the server and opens external links itself. The one IPC permission is the dialog plugin's open dialog, used as the native folder picker of \"Add repository\".",
   "windows": [
     "main"
   ],
-  "permissions": []
+  "permissions": [
+    "dialog:allow-open"
+  ]
 }

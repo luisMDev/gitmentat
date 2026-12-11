@@ -14,6 +14,18 @@ import {
   parseWorktrees,
   type DefaultBranchInfo,
 } from "./parse.ts";
+import { parseWslPath, wslUncPath } from "../../shared/wslPath.ts";
+
+/**
+ * Worktrees of a repository. For a WSL repository git prints Linux paths;
+ * they are turned into the same UNC form as the repository path, so the main
+ * worktree is recognized and per-worktree git calls also run inside WSL.
+ */
+export function worktreesOf(out: string, repoPath: string): ReturnType<typeof parseWorktrees> {
+  const wsl = parseWslPath(repoPath);
+  if (!wsl) return parseWorktrees(out, repoPath);
+  return parseWorktrees(out, wsl.linuxPath).map((w) => ({ ...w, path: wslUncPath(wsl.distro, w.path) }));
+}
 
 async function listRemotes(cwd: string): Promise<{ name: string; url: string }[]> {
   const out = (await gitOrNull(cwd, ["remote", "-v"])) ?? "";
@@ -81,7 +93,7 @@ export async function buildSnapshot(repo: RepoEntry, commitLimit: number, owners
     rawRefs,
     remotes.map((r) => r.name),
   );
-  const wtBase = parseWorktrees(wtOut, repo.path);
+  const wtBase = worktreesOf(wtOut, repo.path);
 
   const headHashes = new Set<string>();
   if (headHash?.trim()) headHashes.add(headHash.trim());
@@ -154,7 +166,7 @@ export async function fingerprint(repoPath: string): Promise<string> {
     git(repoPath, ["for-each-ref", "--format=%(refname)%1f%(objectname)", "refs/heads", "refs/remotes", "refs/tags"]),
     git(repoPath, ["worktree", "list", "--porcelain"]),
   ]);
-  const worktrees = parseWorktrees(wt, repoPath);
+  const worktrees = worktreesOf(wt, repoPath);
   const dirty = await Promise.all(worktrees.map((w) => (w.prunable || w.bare ? null : dirtyCount(w.path))));
   return [refs, wt, dirty.join(FIELD)].join(FIELD);
 }

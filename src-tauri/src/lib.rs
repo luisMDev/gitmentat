@@ -3,8 +3,9 @@
 //! The app starts the compiled Bun server (the "sidecar", `gat-server`) on a
 //! free loopback port, tells the webview where it is through an
 //! initialization script, and stops the server when the app exits. The
-//! webview only talks to the server over HTTP and WebSocket; it gets no IPC
-//! permissions. External links are opened in the system browser from here.
+//! webview talks to the server over HTTP and WebSocket; its only IPC
+//! permission is the native folder picker of the dialog plugin ("Add
+//! repository"). External links are opened in the system browser from here.
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
@@ -280,6 +281,8 @@ pub fn run() {
     let setup_sidecar = sidecar.clone();
 
     let app = tauri::Builder::default()
+        // Native folder picker for "Add repository" (capability: dialog:allow-open).
+        .plugin(tauri_plugin_dialog::init())
         // Links are handled natively (on_navigation / on_new_window below); the
         // plugin's injected click handler would need IPC, which the page lacks.
         .plugin(
