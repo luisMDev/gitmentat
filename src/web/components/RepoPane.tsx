@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { Download, GitBranch, EllipsisVertical, ExternalLink as ExternalIcon, EyeOff, RefreshCw, Trash2, X } from "lucide-react";
+import { Download, GitBranch, EllipsisVertical, ExternalLink as ExternalIcon, Minimize2, RefreshCw, Trash2, X } from "lucide-react";
 import type { Branch, Commit, GithubRepoStatus, RepoEntry, RepoSnapshot, RepoSyncState } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { computeGraph } from "../graph/lanes.ts";
@@ -83,7 +83,10 @@ interface Props {
   sync: RepoSyncState | undefined;
   github: GithubRepoStatus | undefined;
   now: number;
+  /** Minimizes the column to a thin strip. */
   onHide: () => void;
+  /** Asks to remove the repo from the active project (the caller confirms). */
+  onRemove: () => void;
 }
 
 type BranchFilter = GithubFilter | AgentFilter;
@@ -133,7 +136,7 @@ function AgentPill({ counts, onOpen }: { counts: NonNullable<RepoSnapshot["agent
   );
 }
 
-export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
+export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }: Props) {
   const [focus, setFocus] = useState<FocusRequest | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [missingTip, setMissingTip] = useState<string | null>(null);
@@ -315,12 +318,6 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
     }
   };
 
-  const remove = () => {
-    if (window.confirm("Stop tracking " + repo.path + "? The repository itself is not touched.")) {
-      void run(api.removeRepo(repo.id));
-    }
-  };
-
   const ghOn = !!github && github.state !== "off";
   const keepWhenHidingMerged = (b: Branch) => {
     const role = roles.get(b.key);
@@ -416,6 +413,9 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
                 </button>
               ) : null}
               <FetchStatus sync={sync} now={now} onFetch={() => void run(api.fetchNow(repo.id))} />
+              <Button variant="ghost" size="icon-sm" aria-label="Minimize column" title="Minimize column" onClick={onHide}>
+                <Minimize2 />
+              </Button>
               {/* Non-modal: no scroll lock, so no runtime <style> tag for the Tauri CSP to block. */}
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
@@ -434,10 +434,10 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
                   ) : null}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={onHide}>
-                    <EyeOff /> Hide pane
+                    <Minimize2 /> Minimize column
                   </DropdownMenuItem>
-                  <DropdownMenuItem variant="destructive" onSelect={remove}>
-                    <Trash2 /> Stop tracking…
+                  <DropdownMenuItem variant="destructive" onSelect={onRemove}>
+                    <Trash2 /> Remove from project…
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>

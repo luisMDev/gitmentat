@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { GithubRepoStatus, RepoEntry, RepoId, RepoSnapshot, RepoSyncState, ServerMessage, Settings } from "../shared/types.ts";
+import type { GithubRepoStatus, Project, RepoEntry, RepoId, RepoSnapshot, RepoSyncState, ServerMessage, Settings } from "../shared/types.ts";
 import { wsUrl } from "./serverUrl.ts";
 
 /** Set when the desktop app reports that its server process exited. */
@@ -17,13 +17,16 @@ export interface AppState {
   /** True once the first "repos" message arrived. */
   loaded: boolean;
   repos: RepoEntry[];
+  /** Project tabs, in tab order. */
+  projects: Project[];
+  activeProjectId: string | null;
   settings: Settings | null;
   snapshots: Record<RepoId, RepoSnapshot>;
   sync: Record<RepoId, RepoSyncState>;
   github: Record<RepoId, GithubRepoStatus>;
 }
 
-let state: AppState = { connected: false, everConnected: false, serverExit: null, loaded: false, repos: [], settings: null, snapshots: {}, sync: {}, github: {} };
+let state: AppState = { connected: false, everConnected: false, serverExit: null, loaded: false, repos: [], projects: [], activeProjectId: null, settings: null, snapshots: {}, sync: {}, github: {} };
 const listeners = new Set<() => void>();
 
 function setState(next: AppState): void {
@@ -41,6 +44,9 @@ function apply(msg: ServerMessage): void {
         ...state,
         loaded: true,
         repos: msg.repos,
+        // Older servers send no projects: show every repo in one unnamed tab.
+        projects: msg.projects ?? [{ id: "", name: "Repositories", repoIds: msg.repos.map((r) => r.id) }],
+        activeProjectId: msg.activeProjectId ?? "",
         settings: msg.settings,
         snapshots: keep(state.snapshots),
         sync: keep(state.sync),
@@ -58,6 +64,14 @@ function apply(msg: ServerMessage): void {
       setState({ ...state, github: { ...state.github, [msg.repoId]: msg.status } });
       break;
   }
+}
+
+/**
+ * Switches tabs at once, before the server confirms; its next "repos"
+ * message carries the same choice (or corrects it).
+ */
+export function setActiveProjectLocally(id: string): void {
+  if (state.projects.some((p) => p.id === id)) setState({ ...state, activeProjectId: id });
 }
 
 let retryMs = 500;

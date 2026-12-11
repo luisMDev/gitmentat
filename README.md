@@ -90,12 +90,34 @@ they are http(s) (`src/web/urls.ts`, `ExternalLink`).
 {
   "version": 1,
   "repos": [{ "path": "/home/me/Projects/some-repo" }],
-  "settings": { "fetchIntervalSec": 60, "commitLimit": 400 }
+  "settings": { "fetchIntervalSec": 60, "commitLimit": 400 },
+  "projects": [{ "id": "3f9a1c2e", "name": "My repositories", "repos": ["/home/me/Projects/some-repo"] }],
+  "activeProjectId": "3f9a1c2e"
 }
 ```
 
-`fetchIntervalSec: 0` turns automatic fetching off. Which repos are hidden in
-the UI is browser view state (localStorage), not config.
+`fetchIntervalSec: 0` turns automatic fetching off.
+
+### Project tabs
+
+Repositories are grouped into project tabs shown at the top of the app. Each
+tab is a name and an ordered list of repositories; a repository may be in
+several tabs. Click a tab to open it, double-click to rename it, and use its
+"..." menu (or right-click) to rename, move or delete it. "+" adds a tab;
+"Add repository" adds to the open tab. An inactive tab shows its repository
+count and a dot when one of its repositories has an agent waiting for you
+(amber), failing checks or errors (red), or an agent working (pulsing).
+
+Each repository column has a minimize button in its header: the column
+collapses to a thin strip on the right with the repository name and status
+dot, and the other columns take its width; click the strip to restore it. Its
+"..." menu also has "Remove from project…".
+
+`repos` is the union of every tab's repositories: a repository no tab holds
+any more stops being tracked. A config written before tabs existed is
+migrated on start: its repositories go into one tab named "My repositories" (rename it
+freely). A new install starts with one empty tab. Which columns are minimized,
+per project, is browser view state (localStorage `gat.minimizedRepos`), not config.
 
 ## Key branches and versions
 
@@ -301,8 +323,15 @@ src/web/index.css          Design tokens (light/dark liquid glass theme) and Tai
 | Method | Path | Body |
 | --- | --- | --- |
 | GET | `/api/repos` | |
-| POST | `/api/repos` | `{ "path": "/abs/path" }`; resolves to the main worktree's top level, 400 if not a repo |
-| DELETE | `/api/repos/:id` | |
+| POST | `/api/repos` | `{ "path": "/abs/path", "projectId"?: "..." }`; resolves to the main worktree's top level, 400 if not a repo; added to the active tab unless `projectId` names another |
+| DELETE | `/api/repos/:id` | Stop tracking: removes the repo from every tab |
+| GET | `/api/projects` | Project tabs, in order |
+| POST | `/api/projects` | `{ "name"?: "..." }` creates a tab and opens it |
+| PUT | `/api/projects/:id` | `{ "name"?: "...", "index"?: 2 }` renames or moves a tab |
+| DELETE | `/api/projects/:id` | 400 for the last tab |
+| POST | `/api/projects/:id/activate` | Opens a tab |
+| POST | `/api/projects/:id/repos` | `{ "path": "/abs/path" }` adds a repo to that tab |
+| DELETE | `/api/projects/:id/repos/:repoId` | Removes a repo from that tab |
 | GET | `/api/repos/:id/snapshot` | |
 | POST | `/api/repos/:id/fetch` | |
 | PUT | `/api/repos/:id/limit` | `{ "limit": 800 }` commits to load |

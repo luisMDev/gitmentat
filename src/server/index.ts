@@ -6,6 +6,17 @@ import { InvalidRepoError } from "./git/repoRoot.ts";
 import { AgentsLayer } from "./agents/layer.ts";
 import { GithubLayer } from "./github/layer.ts";
 import { Hub, NotFoundError } from "./hub.ts";
+import { newProjectId } from "./config.ts";
+import {
+  activateProject,
+  createProject,
+  deleteProject,
+  moveProject,
+  ProjectError,
+  removeRepoFromProject,
+  renameProject,
+  UnknownProjectError,
+} from "../shared/projects.ts";
 
 const PORT = Number(process.env.GAT_PORT ?? 4317);
 const HOST = process.env.GAT_HOST ?? "127.0.0.1";
@@ -105,6 +116,49 @@ async function handleApi(req: Request, url: URL, origin: string | null): Promise
     }
   }
 
+  if (parts[0] === "projects") {
+    const id = parts[1];
+    if (!id) {
+      if (method === "GET") return ok(hub.projects);
+      if (method === "POST") {
+        const body = await readJson(req);
+        const newId = newProjectId();
+        await hub.updateProjects((s) => createProject(s, newId, body.name));
+        return ok(hub.projects.find((p) => p.id === newId), 201);
+      }
+    } else if (!parts[2]) {
+      if (method === "PUT") {
+        const body = await readJson(req);
+        if (body.name !== undefined) await hub.updateProjects((s) => renameProject(s, id, body.name));
+        if (body.index !== undefined) {
+          const index = Number(body.index);
+          if (!Number.isFinite(index)) return ok({ error: "index must be a number" }, 400);
+          await hub.updateProjects((s) => moveProject(s, id, index));
+        }
+        return ok(hub.projects.find((p) => p.id === id) ?? null);
+      }
+      if (method === "DELETE") {
+        await hub.updateProjects((s) => deleteProject(s, id));
+        return ok({ ok: true });
+      }
+    } else if (parts[2] === "activate" && method === "POST") {
+      await hub.updateProjects((s) => activateProject(s, id));
+      return ok({ ok: true });
+    } else if (parts[2] === "repos") {
+      if (!parts[3] && method === "POST") {
+        const body = await readJson(req);
+        if (typeof body.path !== "string" || !body.path.trim()) return ok({ error: "Body must include a \"path\"." }, 400);
+        if (!hub.projects.some((p) => p.id === id)) throw new UnknownProjectError(id);
+        return ok(await hub.addRepo(body.path, id), 201);
+      }
+      if (parts[3] && method === "DELETE") {
+        const path = hub.repoPath(parts[3]);
+        await hub.updateProjects((s) => removeRepoFromProject(s, id, path));
+        return ok({ ok: true });
+      }
+    }
+  }
+
   if (parts[0] === "repos") {
     const id = parts[1];
     if (!id) {
@@ -112,7 +166,8 @@ async function handleApi(req: Request, url: URL, origin: string | null): Promise
       if (method === "POST") {
         const body = await readJson(req);
         if (typeof body.path !== "string" || !body.path.trim()) return ok({ error: "Body must include a \"path\"." }, 400);
-        return ok(await hub.addRepo(body.path), 201);
+        // Added to the active project unless another one is named.
+        return ok(await hub.addRepo(body.path, typeof body.projectId === "string" ? body.projectId : undefined), 201);
       }
     } else if (!parts[2]) {
       if (method === "DELETE") {
@@ -181,7 +236,8 @@ const server = Bun.serve({
         return await handleApi(req, url, origin);
       } catch (e) {
         if (e instanceof InvalidRepoError) return json({ error: e.message }, 400, origin);
-        if (e instanceof NotFoundError) return json({ error: e.message }, 404, origin);
+        if (e instanceof NotFoundError || e instanceof UnknownProjectError) return json({ error: e.message }, 404, origin);
+        if (e instanceof ProjectError) return json({ error: e.message }, 400, origin);
         console.error("[api]", e);
         return json({ error: (e as Error).message }, 500, origin);
       }

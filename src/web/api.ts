@@ -1,4 +1,4 @@
-import type { ApiError, ChecksSummary, RepoEntry, Settings } from "../shared/types.ts";
+import type { ApiError, ChecksSummary, Project, RepoEntry, Settings } from "../shared/types.ts";
 import { apiUrl } from "./serverUrl.ts";
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -21,11 +21,18 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export const api = {
-  addRepo: (path: string) => call<RepoEntry>("POST", "/repos", { path }),
+  /** Adds a repository to a project (the active one when none is named). */
+  addRepo: (path: string, projectId?: string) => call<RepoEntry>("POST", "/repos", { path, projectId }),
   removeRepo: (id: string) => call<{ ok: true }>("DELETE", "/repos/" + id),
   fetchNow: (id: string) => call<{ ok: true }>("POST", "/repos/" + id + "/fetch"),
   refreshGithub: (id: string) => call<{ ok: true }>("POST", "/repos/" + id + "/github"),
   commitChecks: (id: string, oid: string) => call<ChecksSummary | null>("GET", "/repos/" + id + "/github/checks/" + oid),
   setCommitLimit: (id: string, limit: number) => call<{ ok: true }>("PUT", "/repos/" + id + "/limit", { limit }),
+  createProject: (name?: string) => call<Project>("POST", "/projects", { name }),
+  renameProject: (id: string, name: string) => call<Project>("PUT", "/projects/" + id, { name }),
+  moveProject: (id: string, index: number) => call<Project>("PUT", "/projects/" + id, { index }),
+  deleteProject: (id: string) => call<{ ok: true }>("DELETE", "/projects/" + id),
+  activateProject: (id: string) => call<{ ok: true }>("POST", "/projects/" + id + "/activate"),
+  removeRepoFromProject: (projectId: string, repoId: string) => call<{ ok: true }>("DELETE", "/projects/" + projectId + "/repos/" + repoId),
   updateSettings: (patch: Partial<Settings>) => call<Settings>("PUT", "/settings", patch),
 };

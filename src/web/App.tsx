@@ -5,8 +5,14 @@ import { AddRepoForm, TopBar } from "./components/TopBar.tsx";
 import { RepoPane } from "./components/RepoPane.tsx";
 import { cn } from "./lib/utils.ts";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./components/ui/resizable.tsx";
-import { paneLayoutKey, validPaneLayout } from "./paneLayout.ts";
+import { MINIMIZED_KEY, minimizedIn, paneLayoutKey, toggleMinimized, validPaneLayout, type MinimizedMap } from "./paneLayout.ts";
 import type { Layout, LayoutChangedMeta } from "react-resizable-panels";
+import type { Project, RepoEntry } from "../shared/types.ts";
+import { api } from "./api.ts";
+import { projectRepos, summarizeProject, summaryText, summaryTone, type ProjectSummary } from "./projectSummary.ts";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip.tsx";
+import { Button } from "./components/ui/button.tsx";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "./components/ui/dialog.tsx";
 
 function EmptyCard({ children, role }: { children: React.ReactNode; role?: string }) {
   return (
@@ -84,26 +90,135 @@ function PaneGroup({ ids, children }: { ids: readonly string[]; children: (id: s
   );
 }
 
+const STRIP_DOT: Record<NonNullable<ReturnType<typeof summaryTone>>, string> = {
+  waiting: "bg-warn",
+  failing: "bg-danger",
+  working: "bg-primary animate-pulse",
+};
+
+/** A minimized repo column: a thin vertical strip with its name and status dot. Click to restore. */
+function MinimizedStrip({ repo, summary, onRestore }: { repo: RepoEntry; summary: ProjectSummary; onRestore: () => void }) {
+  const tone = summaryTone(summary);
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          onClick={onRestore}
+          aria-label={"Restore " + repo.name}
+          className="glass flex w-10 shrink-0 flex-col items-center gap-3 rounded-[12px] py-4 text-[13px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <span className={cn("size-2 shrink-0 rounded-full", tone ? STRIP_DOT[tone] : "bg-ok")} aria-hidden />
+          <span className="min-h-0 truncate [writing-mode:vertical-rl]">{repo.name}</span>
+        </button>
+      </TooltipTrigger>
+      <TooltipContent side="left" className="max-w-sm flex-col items-start">
+        <span>Restore {repo.name}</span>
+        <span className="opacity-70">{summaryText(summary).replace(/^1 repository( · )?/, "") || "No alerts"}</span>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/** Confirms removing a repository from a project. */
+function RemoveRepoDialog({
+  target,
+  projects,
+  onClose,
+  onError,
+}: {
+  target: { repo: RepoEntry; project: Project } | null;
+  projects: Project[];
+  onClose: () => void;
+  onError: (message: string) => void;
+}) {
+  const [busy, setBusy] = React.useState(false);
+  const elsewhere = target ? projects.filter((p) => p.id !== target.project.id && p.repoIds.includes(target.repo.id)) : [];
+  const confirm = async () => {
+    if (!target) return;
+    setBusy(true);
+    try {
+      await api.removeRepoFromProject(target.project.id, target.repo.id);
+      onClose();
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open={!!target} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            Remove {target?.repo.name} from “{target?.project.name}”?
+          </DialogTitle>
+          <DialogDescription>
+            {elsewhere.length
+              ? "It stays tracked in " + elsewhere.map((p) => "“" + p.name + "”").join(", ") + "."
+              : "No other project holds it, so it stops being tracked."}{" "}
+            The repository itself is not touched.
+          </DialogDescription>
+        </DialogHeader>
+        <p className="truncate rounded-xl bg-black/[0.04] p-2.5 font-mono text-xs dark:bg-white/[0.05]" title={target?.repo.path}>
+          {target?.repo.path}
+        </p>
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button variant="ghost">Cancel</Button>
+          </DialogClose>
+          <Button variant="destructive" disabled={busy} onClick={() => void confirm()}>
+            {busy ? "Removing…" : "Remove"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function App() {
   const state = useAppState();
   const now = useNow(5_000);
-  // Which repos are hidden is view state; it lives in the browser, not in the config file.
-  const [hidden, setHidden] = useLocalStorage<string[]>("gat.hiddenRepos", []);
-  const toggle = (id: string) => setHidden(hidden.includes(id) ? hidden.filter((h) => h !== id) : [...hidden, id]);
-  const visible = state.repos.filter((r) => !hidden.includes(r.id));
+  const active = state.projects.find((p) => p.id === state.activeProjectId) ?? state.projects[0];
+  const tabRepos = projectRepos(active, state.repos);
+  // Minimized columns are view state, kept per project in the browser, not in the config file.
+  const [minimizedMap, setMinimizedMap] = useLocalStorage<MinimizedMap>(MINIMIZED_KEY, {});
+  const minimized = active ? minimizedIn(minimizedMap, active.id) : [];
+  const toggle = (id: string) => active && setMinimizedMap(toggleMinimized(minimizedMap, active.id, id));
+  const visible = tabRepos.filter((r) => !minimized.includes(r.id));
+  const strips = tabRepos.filter((r) => minimized.includes(r.id));
+  const others = state.repos.filter((r) => !active?.repoIds.includes(r.id));
   const stale = state.loaded && !state.connected && !state.serverExit;
+  const [error, setError] = React.useState<string | null>(null);
+  const [removing, setRemoving] = React.useState<{ repo: RepoEntry; project: Project } | null>(null);
+  // Every repository is watched by the server whatever tab is open, so the
+  // summaries of the other tabs come from data the client already has.
+  const summaries = React.useMemo(() => {
+    const out: Record<string, ProjectSummary> = {};
+    for (const p of state.projects) out[p.id] = summarizeProject(p, state.snapshots, state.sync);
+    return out;
+  }, [state.projects, state.snapshots, state.sync]);
 
   return (
     <div className="flex h-full flex-col">
       <TopBar
-        repos={state.repos}
-        sync={state.sync}
-        hidden={hidden}
-        onToggle={toggle}
+        allRepos={state.repos}
+        projects={state.projects}
+        activeProjectId={active?.id ?? null}
+        summaries={summaries}
+        onError={setError}
         settings={state.settings}
         connected={state.connected}
         serverStopped={!!state.serverExit}
       />
+      {error ? (
+        <div className="mx-3 mt-2 flex items-center gap-3 rounded-xl border border-danger/30 bg-danger/10 px-4 py-2 text-sm text-foreground" role="alert">
+          <span className="flex-1">{error}</span>
+          <Button variant="ghost" size="xs" onClick={() => setError(null)}>
+            Dismiss
+          </Button>
+        </div>
+      ) : null}
       {stale ? (
         <div className="mx-3 mt-2 rounded-xl border border-warn/30 bg-warn/10 px-4 py-2 text-sm text-foreground" role="status">
           The server is not answering. Showing the last data it sent; reconnecting…
@@ -116,35 +231,51 @@ export function App() {
           <EmptyCard>
             <p className="text-muted-foreground">{state.connected ? "Loading…" : "Waiting for the git-agent-tree server…"}</p>
           </EmptyCard>
-        ) : state.repos.length === 0 ? (
+        ) : tabRepos.length === 0 ? (
           <EmptyCard>
-            <h1 className="mb-2 text-xl font-semibold tracking-tight">Track a repository</h1>
+            <h1 className="mb-2 text-xl font-semibold tracking-tight">
+              {state.repos.length === 0 ? "Track a repository" : "Add repositories to " + (active?.name ?? "this tab")}
+            </h1>
             <p className="mb-5 text-muted-foreground">Paste the absolute path of a git repository. Every worktree of it shows up in one graph.</p>
-            <AddRepoForm autoFocus />
-          </EmptyCard>
-        ) : visible.length === 0 ? (
-          <EmptyCard>
-            <p className="text-muted-foreground">All repositories are hidden. Click a name in the top bar to show it.</p>
+            <AddRepoForm key={active?.id} autoFocus projectId={active?.id} others={others} />
           </EmptyCard>
         ) : (
-          <PaneGroup ids={visible.map((r) => r.id)}>
-            {(id) => {
-              const r = visible.find((v) => v.id === id)!;
-              return (
-                <RepoPane
-                  key={r.id}
-                  repo={r}
-                  snapshot={state.snapshots[r.id]}
-                  sync={state.sync[r.id]}
-                  github={state.github[r.id]}
-                  now={now}
-                  onHide={() => toggle(r.id)}
-                />
-              );
-            }}
-          </PaneGroup>
+          <div className="flex min-h-0 min-w-0 flex-1 gap-3">
+            {visible.length === 0 ? (
+              <EmptyCard>
+                <p className="text-muted-foreground">Every column is minimized. Click a strip on the right to restore it.</p>
+              </EmptyCard>
+            ) : (
+              <PaneGroup ids={visible.map((r) => r.id)}>
+                {(id) => {
+                  const r = visible.find((v) => v.id === id)!;
+                  return (
+                    <RepoPane
+                      key={r.id}
+                      repo={r}
+                      snapshot={state.snapshots[r.id]}
+                      sync={state.sync[r.id]}
+                      github={state.github[r.id]}
+                      now={now}
+                      onHide={() => toggle(r.id)}
+                      onRemove={() => active && setRemoving({ repo: r, project: active })}
+                    />
+                  );
+                }}
+              </PaneGroup>
+            )}
+            {strips.map((r) => (
+              <MinimizedStrip
+                key={r.id}
+                repo={r}
+                summary={summarizeProject({ id: r.id, name: r.name, repoIds: [r.id] }, state.snapshots, state.sync)}
+                onRestore={() => toggle(r.id)}
+              />
+            ))}
+          </div>
         )}
       </main>
+      <RemoveRepoDialog target={removing} projects={state.projects} onClose={() => setRemoving(null)} onError={setError} />
     </div>
   );
 }

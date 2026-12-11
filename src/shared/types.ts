@@ -12,6 +12,14 @@ export interface RepoEntry {
   name: string;
 }
 
+/** A project tab: a named, ordered group of tracked repositories. */
+export interface Project {
+  id: string;
+  name: string;
+  /** Repositories of the project, in display order. A repo may be in several projects. */
+  repoIds: RepoId[];
+}
+
 export interface Settings {
   /** Seconds between automatic `git fetch --prune` runs. 0 turns fetching off. */
   fetchIntervalSec: number;
@@ -410,7 +418,7 @@ export interface RepoAgents {
 
 /** Messages pushed by the server over the WebSocket. */
 export type ServerMessage =
-  | { type: "repos"; repos: RepoEntry[]; settings: Settings }
+  | { type: "repos"; repos: RepoEntry[]; settings: Settings; projects: Project[]; activeProjectId: string }
   | { type: "snapshot"; repoId: RepoId; snapshot: RepoSnapshot }
   | { type: "sync"; repoId: RepoId; sync: RepoSyncState }
   | { type: "github"; repoId: RepoId; status: GithubRepoStatus };

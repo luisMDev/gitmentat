@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { GitBranch, Monitor, Moon, Plus, Settings2, Sun } from "lucide-react";
-import type { RepoEntry, RepoSyncState, Settings } from "../../shared/types.ts";
+import type { Project, RepoEntry, Settings } from "../../shared/types.ts";
+import type { ProjectSummary } from "../projectSummary.ts";
+import { ProjectTabs } from "./ProjectTabs.tsx";
 import { api } from "../api.ts";
 import { useTheme, type ThemeChoice } from "../theme.ts";
 import { setClassicGraph, setFoldStyle, setGraphMessages, useGraphView, type FoldStyle } from "../graphMode.ts";
@@ -22,17 +24,34 @@ const FETCH_OPTIONS: { value: number; label: string }[] = [
 ];
 
 interface Props {
-  repos: RepoEntry[];
-  sync: Record<string, RepoSyncState>;
-  hidden: string[];
-  onToggle: (id: string) => void;
+  /** Every tracked repository. */
+  allRepos: RepoEntry[];
+  projects: Project[];
+  activeProjectId: string | null;
+  summaries: Record<string, ProjectSummary>;
+  onError: (message: string) => void;
   settings: Settings | null;
   connected: boolean;
   /** The desktop app reported that the server process exited. */
   serverStopped?: boolean;
 }
 
-export function AddRepoForm({ autoFocus = false, onAdded }: { autoFocus?: boolean; onAdded?: () => void }) {
+/**
+ * Adds a repository to a project by path. With `others`, also lists tracked
+ * repositories the project lacks, to add with one click.
+ */
+export function AddRepoForm({
+  autoFocus = false,
+  onAdded,
+  projectId,
+  others = [],
+}: {
+  autoFocus?: boolean;
+  onAdded?: () => void;
+  /** Project to add to; the active one when omitted. */
+  projectId?: string | null;
+  others?: RepoEntry[];
+}) {
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,8 +61,20 @@ export function AddRepoForm({ autoFocus = false, onAdded }: { autoFocus?: boolea
     setBusy(true);
     setError(null);
     try {
-      await api.addRepo(path.trim());
+      await api.addRepo(path.trim(), projectId ?? undefined);
       setPath("");
+      onAdded?.();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const addExisting = async (r: RepoEntry) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.addRepo(r.path, projectId ?? undefined);
       onAdded?.();
     } catch (err) {
       setError((err as Error).message);
@@ -72,23 +103,45 @@ export function AddRepoForm({ autoFocus = false, onAdded }: { autoFocus?: boolea
           {error}
         </p>
       ) : null}
+      {others.length ? (
+        <div className="mt-1 flex flex-col gap-1.5">
+          <span className="text-xs text-muted-foreground">Or one you already track in another tab:</span>
+          <div className="flex flex-wrap gap-1">
+            {others.map((r) => (
+              <Button key={r.id} type="button" variant="outline" size="xs" disabled={busy} title={r.path} onClick={() => void addExisting(r)}>
+                <Plus />
+                {r.name}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </form>
   );
 }
 
-function ConnectionDot({ connected, serverStopped }: { connected: boolean; serverStopped: boolean }) {
-  const label = serverStopped ? "Server stopped" : connected ? "Live" : "Reconnecting…";
-  const tone = serverStopped ? "bg-danger" : connected ? "bg-ok" : "bg-warn animate-pulse";
+/**
+ * Nothing while the server is connected. Otherwise a red badge: the server
+ * process exited (desktop app), or the WebSocket is down and reconnecting.
+ */
+function ConnectionBadge({ connected, serverStopped }: { connected: boolean; serverStopped: boolean }) {
+  if (connected && !serverStopped) return null;
+  const label = serverStopped ? "Server stopped" : "Offline";
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <span className="flex items-center gap-2 rounded-full px-2.5 py-1 text-xs text-muted-foreground" role="status">
-          <span className={cn("size-2 rounded-full", tone)} />
+        <span
+          className="flex h-7 items-center gap-1.5 rounded-full bg-danger/15 px-2.5 text-xs font-medium text-danger ring-1 ring-danger/30"
+          role="status"
+        >
+          <span className={cn("size-1.5 rounded-full bg-danger", !serverStopped && "animate-pulse")} />
           {label}
         </span>
       </TooltipTrigger>
-      <TooltipContent>
-        {serverStopped ? "The server process exited" : connected ? "Connected to the server; updates arrive live" : "Reconnecting to the server"}
+      <TooltipContent className="max-w-xs">
+        {serverStopped
+          ? "The git-agent-tree server process exited. Quit and reopen the app to start it again."
+          : "Cannot reach the git-agent-tree server. Reconnecting; the data shown is the last it sent."}
       </TooltipContent>
     </Tooltip>
   );
@@ -223,73 +276,58 @@ function SettingsPopover({ settings }: { settings: Settings | null }) {
   );
 }
 
-function AddRepoPopover() {
+function AddRepoPopover({ projectId, projectName, others }: { projectId: string | null; projectName: string; others: RepoEntry[] }) {
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" className="gap-1.5">
-          <Plus />
-          Add repository
-        </Button>
-      </PopoverTrigger>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label="Add repository">
+              <Plus />
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent>Add a repository to {projectName}</TooltipContent>
+      </Tooltip>
       <PopoverContent align="end" className="w-96 p-4">
-        <p className="text-sm font-medium">Track a repository</p>
+        <p className="text-sm font-medium">Add a repository to {projectName}</p>
         <p className="text-xs text-muted-foreground">Absolute path of a git repository; all its worktrees share one graph.</p>
-        <AddRepoForm autoFocus onAdded={() => setOpen(false)} />
+        <AddRepoForm autoFocus projectId={projectId} others={others} onAdded={() => setOpen(false)} />
       </PopoverContent>
     </Popover>
   );
 }
 
-/** Floating glass bar: brand, which repos are shown, and the app-wide controls. */
-export function TopBar({ repos, sync, hidden, onToggle, settings, connected, serverStopped = false }: Props) {
+/** Top bar on the page background: logo, the project tabs (centered) and the app-wide controls. */
+export function TopBar({
+  allRepos,
+  projects,
+  activeProjectId,
+  summaries,
+  onError,
+  settings,
+  connected,
+  serverStopped = false,
+}: Props) {
+  const active = projects.find((p) => p.id === activeProjectId);
+  const others = allRepos.filter((r) => !active?.repoIds.includes(r.id));
   return (
-    <header className="glass-float relative z-20 mx-3 mt-3 flex min-h-12 flex-wrap items-center gap-3 rounded-2xl px-3 py-1.5">
-      <span className="flex items-center gap-2 pr-1 text-[15px] font-semibold tracking-tight">
-        <span className="flex size-7 items-center justify-center rounded-lg bg-primary/15 text-primary">
-          <GitBranch className="size-4" />
+    <header className="relative z-20 mx-3 mt-2 flex flex-col px-1">
+      {/* Logo | project tabs (centered) | status and actions */}
+      <div className="grid min-h-10 grid-cols-[1fr_auto_1fr] items-center gap-3">
+        <span className="flex items-center" title="git-agent-tree">
+          <span className="flex size-7 items-center justify-center rounded-lg bg-primary/15 text-primary">
+            <GitBranch className="size-4" aria-label="git-agent-tree" />
+          </span>
         </span>
-        git-agent-tree
-      </span>
-      {repos.length ? (
-        <nav className="flex flex-wrap items-center gap-1 rounded-xl bg-black/[0.04] p-1 dark:bg-white/[0.05]" aria-label="Tracked repositories">
-          {repos.map((r) => {
-            const on = !hidden.includes(r.id);
-            const s = sync[r.id];
-            const problem = s?.snapshotError ?? (s?.lastFetchOk === false ? s.lastFetchError : null);
-            return (
-              <Tooltip key={r.id}>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => onToggle(r.id)}
-                    className={cn(
-                      "flex h-7 items-center gap-1.5 rounded-lg px-3 text-[13px] transition-colors",
-                      on
-                        ? "bg-white text-foreground shadow-sm dark:bg-white/15"
-                        : "text-muted-foreground hover:bg-hover hover:text-foreground",
-                    )}
-                  >
-                    {problem ? <span className="size-1.5 rounded-full bg-danger" aria-label="has errors" /> : null}
-                    {r.name}
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-sm flex-col items-start">
-                  <span className="font-mono">{r.path}</span>
-                  {problem ? <span className="opacity-80">{problem}</span> : null}
-                  <span className="opacity-70">{on ? "Click to hide" : "Click to show"}</span>
-                </TooltipContent>
-              </Tooltip>
-            );
-          })}
-        </nav>
-      ) : null}
-      <span className="flex-1" />
-      {repos.length > 0 ? <AddRepoPopover /> : null}
-      <ConnectionDot connected={connected} serverStopped={serverStopped} />
-      <SettingsPopover settings={settings} />
+        <ProjectTabs projects={projects} activeId={activeProjectId} repos={allRepos} summaries={summaries} onError={onError} />
+        <div className="flex items-center justify-end gap-1">
+          <ConnectionBadge connected={connected} serverStopped={serverStopped} />
+          <AddRepoPopover projectId={activeProjectId} projectName={active?.name ?? "this tab"} others={others} />
+          <SettingsPopover settings={settings} />
+        </div>
+      </div>
     </header>
   );
 }

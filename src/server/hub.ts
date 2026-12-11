@@ -1,5 +1,6 @@
 import type { ServerWebSocket } from "bun";
-import type { RepoEntry, RepoId, RepoSnapshot, ServerMessage, Settings } from "../shared/types.ts";
+import type { Project, RepoEntry, RepoId, RepoSnapshot, ServerMessage, Settings } from "../shared/types.ts";
+import type { ProjectsState } from "../shared/projects.ts";
 import { annotatorInitialMessages, applyAnnotations, notifyRepoRemoved, notifySnapshot } from "./annotations.ts";
 import { ConfigStore } from "./config.ts";
 import { resolveRepoRoot } from "./git/repoRoot.ts";
@@ -32,20 +33,49 @@ export class Hub {
     return this.config.repos;
   }
 
-  async addRepo(inputPath: string): Promise<RepoEntry> {
+  get projects(): Project[] {
+    return this.config.projects;
+  }
+
+  /** Adds a repository to a project (the active one by default) and starts watching it. */
+  async addRepo(inputPath: string, projectId?: string): Promise<RepoEntry> {
     const root = await resolveRepoRoot(inputPath);
-    const entry = await this.config.addRepo(root);
-    if (!this.watchers.has(entry.id)) await this.startWatcher(entry);
-    this.broadcastRepos();
+    const entry = await this.config.addRepo(root, projectId);
+    await this.reconcile();
     return entry;
   }
 
+  /** Stops tracking a repository: it leaves every project. */
   async removeRepo(id: RepoId): Promise<void> {
     const removed = await this.config.removeRepo(id);
     if (!removed) throw new NotFoundError("Unknown repo " + id);
-    this.watchers.get(id)?.dispose();
-    this.watchers.delete(id);
-    notifyRepoRemoved(id);
+    await this.reconcile();
+  }
+
+  /** Path of a tracked repository; throws NotFoundError for unknown ids. */
+  repoPath(id: RepoId): string {
+    const path = this.config.pathOf(id);
+    if (path === null) throw new NotFoundError("Unknown repo " + id);
+    return path;
+  }
+
+  /** Changes the projects, then starts or stops watchers to match and tells the clients. */
+  async updateProjects(fn: (state: ProjectsState) => ProjectsState): Promise<void> {
+    await this.config.updateProjects(fn);
+    await this.reconcile();
+  }
+
+  /** Watches exactly the repositories some project holds. */
+  private async reconcile(): Promise<void> {
+    const wanted = this.config.repos;
+    const ids = new Set(wanted.map((r) => r.id));
+    for (const [id, w] of this.watchers) {
+      if (ids.has(id)) continue;
+      w.dispose();
+      this.watchers.delete(id);
+      notifyRepoRemoved(id);
+    }
+    await Promise.all(wanted.filter((r) => !this.watchers.has(r.id)).map((r) => this.startWatcher(r)));
     this.broadcastRepos();
   }
 
@@ -77,7 +107,7 @@ export class Hub {
 
   addClient(ws: ServerWebSocket<unknown>): void {
     this.clients.add(ws);
-    send(ws, { type: "repos", repos: this.listRepos(), settings: this.settings });
+    send(ws, this.reposMessage());
     for (const [id, w] of this.watchers) {
       send(ws, { type: "sync", repoId: id, sync: w.sync });
       if (w.snapshot) send(ws, { type: "snapshot", repoId: id, snapshot: applyAnnotations(w.snapshot) });
@@ -112,8 +142,18 @@ export class Hub {
     }
   }
 
+  private reposMessage(): ServerMessage {
+    return {
+      type: "repos",
+      repos: this.listRepos(),
+      settings: this.settings,
+      projects: this.config.projects,
+      activeProjectId: this.config.activeProjectId,
+    };
+  }
+
   private broadcastRepos(): void {
-    this.broadcast({ type: "repos", repos: this.listRepos(), settings: this.settings });
+    this.broadcast(this.reposMessage());
   }
 
   broadcast(msg: ServerMessage): void {

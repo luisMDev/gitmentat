@@ -21,3 +21,26 @@ export function validPaneLayout(raw: unknown, ids: readonly string[]): Record<st
   }
   return Math.abs(sum - 100) < 1 ? (layout as Record<string, number>) : null;
 }
+
+/** Minimized repo columns, per project id. Stored in the browser (view state). */
+export type MinimizedMap = Record<string, string[]>;
+
+/** Storage key of the minimized columns of every project. */
+export const MINIMIZED_KEY = "gat.minimizedRepos";
+
+/** The minimized repos of a project, as a valid list (anything malformed reads as none). */
+export function minimizedIn(raw: unknown, projectId: string): string[] {
+  if (!raw || typeof raw !== "object") return [];
+  const list = (raw as Record<string, unknown>)[projectId];
+  return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+}
+
+/** Minimizes a repo column in one project, or restores it when it is minimized. */
+export function toggleMinimized(raw: unknown, projectId: string, repoId: string): MinimizedMap {
+  const map: MinimizedMap = raw && typeof raw === "object" ? { ...(raw as MinimizedMap) } : {};
+  const list = minimizedIn(raw, projectId);
+  const next = list.includes(repoId) ? list.filter((id) => id !== repoId) : [...list, repoId];
+  if (next.length) map[projectId] = next;
+  else delete map[projectId];
+  return map;
+}
