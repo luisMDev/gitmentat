@@ -507,14 +507,48 @@ so it does not clash with `bun run dev` on 5317. The server inside it is the
 compiled sidecar, so server changes need a restart of `desktop:dev`. Rust
 changes in `src-tauri/` rebuild and restart the app automatically.
 
+Names: the app is called GitMentat (`productName`, window title, installers),
+its binary `gitmentat`, and its bundle identifier `dev.gitmentat.desktop`. The
+npm package, the Rust crate (`git-agent-tree`), the server binary
+(`gat-server`), the `GAT_*` variables and the config directory
+(`~/.config/git-agent-tree`) keep their old names, so existing configs keep
+working.
+
 Build outputs (all git-ignored):
 
 | Path | What |
 | --- | --- |
 | `src-tauri/binaries/gat-server-<target triple>` | The compiled server (`bun build --compile`, ~100 MB, mostly the Bun runtime). |
-| `src-tauri/target/release/git-agent-tree` | The app binary; `gat-server` is copied next to it. Runs in place. |
-| `src-tauri/target/release/bundle/deb/git-agent-tree_<version>_amd64.deb` | Debian package: `/usr/bin/git-agent-tree`, `/usr/bin/gat-server`, a .desktop entry. |
-| `src-tauri/target/release/bundle/appimage/git-agent-tree_<version>_amd64.AppImage` | Portable AppImage. |
+| `src-tauri/target/release/gitmentat` | The app binary; `gat-server` is copied next to it. Runs in place. |
+| `src-tauri/target/release/bundle/deb/GitMentat_<version>_amd64.deb` | Debian package `git-mentat`: `/usr/bin/gitmentat`, `/usr/bin/gat-server`, a GitMentat .desktop entry. |
+| `src-tauri/target/release/bundle/appimage/GitMentat_<version>_amd64.AppImage` | Portable AppImage. |
+
+### Releases
+
+Every push to the default branch (`master`, or `main` if it is ever renamed)
+runs `.github/workflows/release.yml`, which builds the app on Windows and Linux
+and publishes a GitHub Release marked as latest:
+
+| Platform | Files |
+| --- | --- |
+| Windows | `GitMentat_<version>-build.<n>_x64-setup.exe` (NSIS, per-user install), `..._x64_en-US.msi` |
+| Linux | `GitMentat_<version>-build.<n>_amd64.AppImage`, `..._amd64.deb` |
+| Both | `SHA256SUMS.txt` |
+
+- **Tags**: `v<version>-build.<run number>` (e.g. `v0.1.0-build.12`). The
+  version comes from `src-tauri/tauri.conf.json`; the run number only grows,
+  so tags never collide. Bump the version there for a new version line.
+- **Changelog**: the first-parent commits since the previous non-prerelease
+  release.
+- **Checks before publishing**: on both platforms the server sidecar is
+  started on its own and must answer `/api/health` and serve a snapshot of the
+  checkout (`scripts/smoke-sidecar.ts`); then the installer is installed and
+  the installed app must still be running, with its sidecar, after 15 s.
+- **Manual runs**: *Actions → Release desktop app → Run workflow*. From a
+  branch other than the default one it publishes a prerelease that is not
+  marked latest.
+- **Unsigned**: the installers are not code signed. Windows SmartScreen shows
+  "Windows protected your PC" on first run: *More info → Run anyway*.
 
 ### How it works
 
@@ -535,7 +569,7 @@ Build outputs (all git-ignored):
   with `PR_SET_PDEATHSIG=SIGKILL`.
 - **Server died**: if the sidecar exits while the app runs, the app tells the
   page (`window.__GAT_SERVER_EXIT__` + a `gat:server-exit` DOM event, no Tauri
-  API in the UI) and the window shows "The git-agent-tree server stopped" with
+  API in the UI) and the window shows "The GitMentat server stopped" with
   the server's last output instead of an empty graph.
 - **Links**: navigation away from the app and `target="_blank"` links never
   load in the webview; http(s) URLs are handed to the system browser

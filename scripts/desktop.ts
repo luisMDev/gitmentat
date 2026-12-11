@@ -19,6 +19,8 @@ const run = (cmd: string[]) => Bun.spawn(cmd, { cwd: root, env, stdin: "inherit"
 const sidecar = await run(["bun", "scripts/build-sidecar.ts"]).exited;
 if (sidecar !== 0) process.exit(sidecar);
 
-const tauri = run([join(root, "node_modules", ".bin", "tauri"), mode, ...rest]);
+// `bun x` resolves the local @tauri-apps/cli on every OS (on Windows the
+// node_modules/.bin entry is a shim with an extension, not a plain file).
+const tauri = run([process.execPath, "x", "tauri", mode, ...rest]);
 for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => tauri.kill(sig));
 process.exit(await tauri.exited);

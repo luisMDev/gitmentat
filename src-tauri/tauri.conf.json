@@ -1,8 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "git-agent-tree",
+  "productName": "GitMentat",
+  "mainBinaryName": "gitmentat",
   "version": "0.1.0",
-  "identifier": "dev.gitagenttree.desktop",
+  "identifier": "dev.gitmentat.desktop",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:5318",

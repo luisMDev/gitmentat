@@ -25,7 +25,7 @@ function EmptyCard({ children, role }: { children: React.ReactNode; role?: strin
 function ServerStopped({ exit }: { exit: ServerExit }) {
   return (
     <EmptyCard role="alert">
-      <h1 className="mb-2 text-xl font-semibold tracking-tight">The git-agent-tree server stopped</h1>
+      <h1 className="mb-2 text-xl font-semibold tracking-tight">The GitMentat server stopped</h1>
       <p className="text-muted-foreground">
         {exit.code === null ? "It was killed by a signal." : "It exited with code " + exit.code + "."} The graphs cannot update
         without it. Quit and reopen the app to start it again.
@@ -229,7 +229,7 @@ export function App() {
           <ServerStopped exit={state.serverExit} />
         ) : !state.loaded ? (
           <EmptyCard>
-            <p className="text-muted-foreground">{state.connected ? "Loading…" : "Waiting for the git-agent-tree server…"}</p>
+            <p className="text-muted-foreground">{state.connected ? "Loading…" : "Waiting for the GitMentat server…"}</p>
           </EmptyCard>
         ) : tabRepos.length === 0 ? (
           <EmptyCard>

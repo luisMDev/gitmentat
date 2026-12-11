@@ -141,8 +141,8 @@ function ConnectionBadge({ connected, serverStopped }: { connected: boolean; ser
       </TooltipTrigger>
       <TooltipContent className="max-w-xs">
         {serverStopped
-          ? "The git-agent-tree server process exited. Quit and reopen the app to start it again."
-          : "Cannot reach the git-agent-tree server. Reconnecting; the data shown is the last it sent."}
+          ? "The GitMentat server process exited. Quit and reopen the app to start it again."
+          : "Cannot reach the GitMentat server. Reconnecting; the data shown is the last it sent."}
       </TooltipContent>
     </Tooltip>
   );

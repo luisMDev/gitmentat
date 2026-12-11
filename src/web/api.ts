@@ -10,7 +10,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new Error("Cannot reach the git-agent-tree server.");
+    throw new Error("Cannot reach the GitMentat server.");
   }
   const data = (await res.json().catch(() => ({}))) as T | ApiError;
   if (!res.ok) {

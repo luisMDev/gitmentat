@@ -257,7 +257,7 @@ const server = Bun.serve({
   },
 });
 
-console.log("[git-agent-tree] server on http://" + server.hostname + ":" + server.port + " (config: " + hub.configPath + ")");
+console.log("[gitmentat] server on http://" + server.hostname + ":" + server.port + " (config: " + hub.configPath + ")");
 // Machine-readable line for a parent process (the desktop app reads it to know the server is up).
 console.log("GAT_READY " + JSON.stringify({ port: server.port }));
 
@@ -276,7 +276,7 @@ if (process.env.GAT_EXIT_ON_STDIN_EOF === "1") {
     } catch {
       // A broken pipe means the parent is gone, same as EOF.
     }
-    console.log("[git-agent-tree] parent closed stdin; exiting");
+    console.log("[gitmentat] parent closed stdin; exiting");
     process.exit(0);
   })();
 }

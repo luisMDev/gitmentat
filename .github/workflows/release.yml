@@ -1,0 +1,224 @@
+# Builds the GitMentat desktop app (Tauri) for Windows and Linux on every push to the
+# default branch and publishes the installers as a GitHub Release.
+#
+# Tags: v<app version>-build.<run number>, e.g. v0.1.0-build.12. The run number
+# only grows, so tags never collide; a re-run of the same run that finds its
+# tag taken adds the attempt (v0.1.0-build.12.2). The app version itself comes
+# from src-tauri/tauri.conf.json and is not changed here.
+#
+# Runs on the default branch publish a normal release marked as latest. Manual
+# runs (workflow_dispatch) on any other branch publish a prerelease that is not
+# marked latest, so they can be used to try a build without replacing the
+# latest release.
+name: Release GitMentat desktop app
+
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  BUN_VERSION: "1.3.11"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux
+            os: ubuntu-22.04
+            bundles: deb,appimage
+          - name: windows
+            os: windows-latest
+            bundles: nsis,msi
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libappindicator3-dev librsvg2-dev \
+            libssl-dev libxdo-dev patchelf file build-essential xvfb
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Cache bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri -> target
+          # Only the default branch writes the cache; other refs reuse it.
+          save-if: ${{ github.ref_name == github.event.repository.default_branch }}
+
+      - run: bun install --frozen-lockfile
+
+      # The server sidecar is built and checked on its own first: a broken
+      # server would otherwise only show up as an error page inside the app.
+      - name: Build server sidecar
+        run: bun run build:sidecar
+
+      - name: Smoke test server sidecar
+        shell: bash
+        run: bun scripts/smoke-sidecar.ts src-tauri/binaries/gat-server-*
+
+      # desktop:build rebuilds the sidecar (seconds), builds the UI, the app and
+      # the installers.
+      - name: Build app and installers
+        run: bun run desktop:build --bundles ${{ matrix.bundles }}
+
+      # Install the package and start the installed app for a few seconds: it
+      # must still be running and its server sidecar must be running with it.
+      - name: Smoke test installed app (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./src-tauri/target/release/bundle/deb/*.deb
+          xvfb-run -a gitmentat > app.log 2>&1 &
+          sleep 15
+          cat app.log
+          pgrep -x gitmentat > /dev/null || { echo "app is not running"; exit 1; }
+          pgrep -x gat-server > /dev/null || { echo "server sidecar is not running"; exit 1; }
+          grep -q GAT_READY app.log || { echo "server sidecar never reported ready"; exit 1; }
+          pkill -x gitmentat
+          echo "installed app and sidecar are running"
+
+      - name: Smoke test installed app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Start-Process -FilePath $setup.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\GitMentat" -Filter gitmentat.exe -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "installed app not found under $env:LOCALAPPDATA\GitMentat" }
+          Write-Host "Starting $($exe.FullName)"
+          $app = Start-Process -FilePath $exe.FullName -PassThru
+          Start-Sleep -Seconds 15
+          if ($app.HasExited) { throw "app exited with code $($app.ExitCode)" }
+          if (-not (Get-Process gat-server -ErrorAction SilentlyContinue)) { throw "server sidecar is not running" }
+          Stop-Process -Id $app.Id -Force
+          Write-Host "installed app and sidecar are running"
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.name }}
+          if-no-files-found: error
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/bundle/msi/*.msi
+
+  release:
+    name: Publish release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IS_DEFAULT_BRANCH: ${{ github.ref_name == github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installers-*
+          path: artifacts
+          merge-multiple: true
+
+      - name: Pick tag and name assets
+        id: tag
+        run: |
+          version=$(jq -r .version src-tauri/tauri.conf.json)
+          tag="v${version}-build.${GITHUB_RUN_NUMBER}"
+          if gh release view "$tag" > /dev/null 2>&1 || git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
+            tag="${tag}.${GITHUB_RUN_ATTEMPT}"
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # Tauri names files <product>_<version>_<arch>...; put the build in the
+          # name too, so downloads from different releases are told apart.
+          # Not "assets/": the repo has its own assets/ directory.
+          mkdir release-assets
+          for f in $(find artifacts -type f); do
+            name=$(basename "$f")
+            cp "$f" "release-assets/${name/_${version}_/_${tag#v}_}"
+          done
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          ls -l release-assets
+
+      - name: Write changelog
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          prev=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          {
+            echo "GitMentat desktop build of \`${GITHUB_SHA::7}\` from \`${GITHUB_REF_NAME}\`."
+            echo
+            echo "## Downloads"
+            echo
+            echo "- **Windows**: \`*-setup.exe\` (installer, per user) or \`*.msi\`."
+            echo "- **Linux**: \`*.AppImage\` (portable: \`chmod +x\` and run) or \`*.deb\` (Debian/Ubuntu)."
+            echo
+            echo "The builds are not code signed. Windows SmartScreen may say \"Windows protected your PC\": choose **More info**, then **Run anyway**."
+            echo
+            echo "\`SHA256SUMS.txt\` lists the SHA-256 of every file (\`sha256sum -c SHA256SUMS.txt\`)."
+            echo
+            echo "The app needs \`git\` on PATH, and the GitHub CLI (\`gh auth login\`) for pull requests and checks."
+            echo
+            echo "## Changes"
+            echo
+            if [ -n "$prev" ] && git rev-parse -q --verify "refs/tags/$prev" > /dev/null; then
+              git log --first-parent --pretty='- %s (%h)' "$prev..HEAD"
+              echo
+              echo "Since [$prev](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${prev}...${TAG})."
+            else
+              echo "First release. Latest commits:"
+              echo
+              git log --first-parent --pretty='- %s (%h)' -n 30
+            fi
+          } > notes.md
+          cat notes.md
+
+      - name: Create release
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          if [ "$IS_DEFAULT_BRANCH" = "true" ]; then
+            flags=(--latest)
+          else
+            flags=(--prerelease --latest=false)
+          fi
+          gh release create "$TAG" release-assets/* \
+            --target "$GITHUB_SHA" \
+            --title "GitMentat $VERSION (build ${TAG#*-build.})" \
+            --notes-file notes.md \
+            "${flags[@]}"

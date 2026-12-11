@@ -112,7 +112,7 @@ async function graphql<T>(query: string, variables: Record<string, unknown>, lab
       headers: {
         Authorization: "bearer " + token,
         "Content-Type": "application/json",
-        "User-Agent": "git-agent-tree",
+        "User-Agent": "GitMentat",
       },
       body: JSON.stringify({ query, variables }),
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

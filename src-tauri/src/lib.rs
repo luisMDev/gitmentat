@@ -1,4 +1,4 @@
-//! Desktop shell for git-agent-tree.
+//! Desktop shell for GitMentat.
 //!
 //! The app starts the compiled Bun server (the "sidecar", `gat-server`) on a
 //! free loopback port, tells the webview where it is through an
@@ -103,6 +103,14 @@ fn spawn_sidecar(port: u16) -> std::io::Result<Child> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // The server is a console program; without this, Windows opens an
+        // empty console window next to the app for as long as it runs.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::process::CommandExt;
@@ -156,7 +164,7 @@ fn watch_exit(app: AppHandle, sidecar: Arc<Sidecar>) {
                 }
                 Ok(None) => continue,
                 Err(e) => {
-                    eprintln!("[git-agent-tree] cannot wait for the server: {e}");
+                    eprintln!("[gitmentat] cannot wait for the server: {e}");
                     return;
                 }
             }
@@ -164,7 +172,7 @@ fn watch_exit(app: AppHandle, sidecar: Arc<Sidecar>) {
         if sidecar.stopping.load(Ordering::SeqCst) {
             return;
         }
-        eprintln!("[git-agent-tree] server exited: {status}");
+        eprintln!("[gitmentat] server exited: {status}");
         // Let the output pumps drain the last lines before reporting.
         thread::sleep(Duration::from_millis(200));
         let script = exit_script(status.code(), &sidecar.log.lock().unwrap());
@@ -195,7 +203,7 @@ fn is_app_url(url: &Url, dev_url: Option<&Url>) -> bool {
 fn open_external(app: &AppHandle, url: &Url) {
     if matches!(url.scheme(), "http" | "https") {
         if let Err(e) = app.opener().open_url(url.as_str(), None::<&str>) {
-            eprintln!("[git-agent-tree] cannot open {url}: {e}");
+            eprintln!("[gitmentat] cannot open {url}: {e}");
         }
     }
 }
@@ -220,7 +228,7 @@ fn create_main_window(
     );
 
     WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
-        .title("git-agent-tree")
+        .title("GitMentat")
         .inner_size(1440.0, 900.0)
         .min_inner_size(900.0, 560.0)
         .initialization_script(init)
@@ -307,7 +315,7 @@ pub fn run() {
                             .map(|p| p.display().to_string())
                             .unwrap_or_default()
                     );
-                    eprintln!("[git-agent-tree] {msg}");
+                    eprintln!("[gitmentat] {msg}");
                     sidecar.push_log(msg);
                     *sidecar.exit_script.lock().unwrap() =
                         Some(exit_script(None, &sidecar.log.lock().unwrap()));
@@ -317,7 +325,7 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("error while building the git-agent-tree app");
+        .expect("error while building the GitMentat app");
 
     app.run(move |_app, event| {
         if let RunEvent::Exit = event {
