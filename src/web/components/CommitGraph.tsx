@@ -49,6 +49,10 @@ interface Props {
   onLoadMore: () => void;
   loadingMore: boolean;
   paint: LanePaint;
+  /** Contributor filter: rows whose node no active person authored (drawn faint). */
+  dimRow?: (row: number) => boolean;
+  /** Contributor filter: branches no active person worked on (labels drawn faint). */
+  dimBranch?: (b: Branch) => boolean;
   markers: ReadonlyMap<string, CommitMarker>;
   rail: readonly RailMark[];
   /** Display row of every loaded commit. */
@@ -118,20 +122,20 @@ function ownedBranch(l: CommitLabel) {
   return null;
 }
 
-function LabelWithOwner({ label, color, now, extra }: { label: CommitLabel; color: string; now: number; extra: ReactNode }) {
+function LabelWithOwner({ label, color, now, extra, dimmed }: { label: CommitLabel; color: string; now: number; extra: ReactNode; dimmed: boolean }) {
   const b = ownedBranch(label);
   const ownership = b?.owner ?? null;
   return (
     <>
-      <RefLabel label={label} color={color} now={now} extra={extra} />
-      {ownership ? <OwnerChip ownership={ownership} now={now} /> : null}
+      <RefLabel label={label} color={color} now={now} extra={extra} dimmed={dimmed} />
+      {ownership ? <OwnerChip ownership={ownership} now={now} className={dimmed ? "is-dimmed" : undefined} /> : null}
     </>
   );
 }
 
 export function CommitGraph(props: Props) {
   const { snapshot, items, layout, now, focus, onLoadMore, loadingMore, paint, markers, rail, rowIndex, viewport, onFocus } = props;
-  const { grouped, messages, syncClass, owners, runCount, reasons, onToggleRun, onSetAll, allExpanded, fold } = props;
+  const { grouped, messages, syncClass, owners, runCount, reasons, onToggleRun, onSetAll, allExpanded, fold, dimRow, dimBranch } = props;
   const labels = useMemo(() => labelsByCommit(snapshot), [snapshot]);
   const columns = Math.min(layout.width, MAX_COLUMNS);
   const gw = graphWidth(columns);
@@ -234,6 +238,9 @@ export function CommitGraph(props: Props) {
     const item = items[i]!;
     const row = layout.rows[i]!;
     const color = paint.color(row.color);
+    const dim = dimRow?.(i) ?? false;
+    /** A label is faint when its branch is (or, for tags and detached HEADs, when its row is). */
+    const labelDim = (l: CommitLabel) => (l.kind === "branch" || l.kind === "remote" ? (dimBranch?.(l.branch) ?? false) : dim);
     const style = { transform: "translateY(" + offset(i) + "px)" };
 
     if (item.kind === "run") {
@@ -266,7 +273,7 @@ export function CommitGraph(props: Props) {
       rows.push(
         <div
           key={"run:" + item.id}
-          className={cn("commit-row is-run", compact && "is-compact")}
+          className={cn("commit-row is-run", compact && "is-compact", dim && "is-dimmed")}
           style={style}
           role="button"
           tabIndex={0}
@@ -276,7 +283,7 @@ export function CommitGraph(props: Props) {
           onClick={() => toggle(item.id)}
           onKeyDown={onKey}
         >
-          <GraphCell row={row} columns={columns} isHead={false} paint={paint} marker={null} run={{ count: n, unpushed: cls === "unpushed" }} />
+          <GraphCell row={row} columns={columns} isHead={false} paint={paint} marker={null} run={{ count: n, unpushed: cls === "unpushed" }} dimNode={dim} />
           <div className="commit-main">{body}</div>
           {compact ? null : (
             <>
@@ -327,6 +334,7 @@ export function CommitGraph(props: Props) {
           inRun && inRun.index === inRun.size - 1 && "is-run-end",
           isSel && "is-selected",
           folded && "is-folded",
+          dim && "is-dimmed",
         )}
         style={style}
         title={
@@ -343,7 +351,7 @@ export function CommitGraph(props: Props) {
         onKeyDown={folded ? onFoldKey : undefined}
         onClick={folded ? () => toggle(folded.id) : compact ? () => setSelected(isSel ? null : c.hash) : undefined}
       >
-        <GraphCell row={row} columns={columns} isHead={c.hash === headHash} paint={paint} marker={markers.get(c.hash) ?? null} fold={foldNode} />
+        <GraphCell row={row} columns={columns} isHead={c.hash === headHash} paint={paint} marker={markers.get(c.hash) ?? null} fold={foldNode} dimNode={dim} />
         <div className="commit-main">
           {inRun && inRun.index === 0 ? (
             <button
@@ -361,7 +369,7 @@ export function CommitGraph(props: Props) {
             </button>
           ) : null}
           {shown.map((l, j) => (
-            <LabelWithOwner key={j} label={l} color={color} now={now} extra={j === foldLabel ? foldChip : null} />
+            <LabelWithOwner key={j} label={l} color={color} now={now} extra={j === foldLabel ? foldChip : null} dimmed={labelDim(l)} />
           ))}
           {folded && fold === "label" && foldLabel < 0 ? foldChip : null}
           {folded && fold === "stack" ? <span className="run-text fold-text">{plural(folded.commits.length, "commit")}</span> : null}

@@ -6,7 +6,10 @@ import { computeGraph } from "../graph/lanes.ts";
 import { displayItems, graphNode, rowOfCommit, segmentCommits, type BoundaryReason, type DisplayItem } from "../graph/segments.ts";
 import { boundaryMarks, keyLineCommits, rowOwners, snapshotSyncClasses } from "../graph/grouping.ts";
 import { useGraphView } from "../graphMode.ts";
-import { lanePaint, roleLanes } from "../graph/roleLanes.ts";
+import { dimPaint, lanePaint, roleLanes } from "../graph/roleLanes.ts";
+import { highlight, repoContributors } from "../graph/contributors.ts";
+import { useLocalStorage } from "../hooks.ts";
+import { ContributorFilter } from "./ContributorFilter.tsx";
 import { keyRefs, pinRoleBranches, roleOfBranch, ROLE_META, ROLE_ORDER, tagRole, type KeyRef, type RefRole } from "../roles.ts";
 import { createViewportStore } from "../viewport.ts";
 import { KeyRefsStrip } from "./KeyRefsStrip.tsx";
@@ -274,6 +277,22 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
     [layout, items, snapshot, roles],
   );
 
+  // Contributor filter: people turned off (stored per repo) dim what only they touched.
+  const [offList, setOffList] = useLocalStorage<string[]>("gat.contributorsOff:" + repo.id, []);
+  const contributors = useMemo(() => repoContributors(snapshot?.commits ?? [], snapshot?.branches ?? []), [snapshot]);
+  const off = useMemo(() => {
+    const known = new Set(contributors.people.map((p) => p.key));
+    return new Set(Array.isArray(offList) ? offList.filter((k) => known.has(k)) : []);
+  }, [offList, contributors]);
+  const lit = useMemo(
+    () =>
+      off.size === 0
+        ? null
+        : highlight({ items, layout, owners, isKey: (b) => roles.has(b.key), contributors, active: (k) => !off.has(k) }),
+    [off, items, layout, owners, roles, contributors],
+  );
+  const shownPaint = useMemo(() => (lit ? dimPaint(paint, lit.laneActive) : paint), [lit, paint]);
+
   const loadingMore = requestedLimit !== null && (snapshot?.commitLimit ?? 0) < requestedLimit;
 
   const run = (p: Promise<unknown>) => p.catch((e: Error) => setError(e.message));
@@ -292,7 +311,7 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
 
   const colorOf = (hash: string) => {
     const i = rowIndex.get(hash);
-    return i === undefined ? null : paint.color(layout.rows[i]!.color);
+    return i === undefined ? null : shownPaint.color(layout.rows[i]!.color);
   };
 
   const focusHash = (hash: string, name: string) => {
@@ -436,6 +455,10 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
           ) : null}
 
           {snapshot ? (
+            <ContributorFilter people={contributors.people} off={off} onChange={setOffList} now={now} />
+          ) : null}
+
+          {snapshot ? (
             <KeyRefsStrip snapshot={snapshot} refs={landmarks} rowIndex={rowIndex} viewport={viewport} now={now} onSelect={selectKeyRef} />
           ) : null}
 
@@ -495,7 +518,16 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
                 ) : null}
               </div>
               <CollapsibleContent className="branches-body">
-                <BranchList snapshot={snapshot} pinned={pinned} branches={rest} roleOf={roleOf} colorOf={colorOf} onSelect={selectBranch} selectedKey={selectedKey} />
+                <BranchList
+                  snapshot={snapshot}
+                  pinned={pinned}
+                  branches={rest}
+                  roleOf={roleOf}
+                  colorOf={colorOf}
+                  onSelect={selectBranch}
+                  selectedKey={selectedKey}
+                  dimBranch={lit ? (b) => !lit.branchActive(b) : undefined}
+                />
                 {filter && visibleBranches.length === 0 ? (
                   <p className="branches-note">
                     No branch matches this filter.{" "}
@@ -534,7 +566,9 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
               focus={focus}
               onLoadMore={loadMore}
               loadingMore={loadingMore}
-              paint={paint}
+              paint={shownPaint}
+              dimRow={lit ? (i) => !lit.rowActive[i] : undefined}
+              dimBranch={lit ? (b) => !lit.branchActive(b) : undefined}
               markers={markers}
               rail={rail}
               rowIndex={rowIndex}

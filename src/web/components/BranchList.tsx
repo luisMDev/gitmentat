@@ -70,6 +70,8 @@ interface Props {
   colorOf: (hash: string) => string | null;
   onSelect: (branch: Branch) => void;
   selectedKey: string | null;
+  /** Contributor filter: branches no active person worked on (drawn faint). */
+  dimBranch?: (b: Branch) => boolean;
 }
 
 /**
@@ -77,7 +79,7 @@ interface Props {
  * upstream sync, position against the default branch, agents, and CI/PR.
  * Everything else lives in tooltips and in the detail panel.
  */
-export function BranchList({ snapshot, pinned, branches, roleOf, colorOf, onSelect, selectedKey }: Props) {
+export function BranchList({ snapshot, pinned, branches, roleOf, colorOf, onSelect, selectedKey, dimBranch }: Props) {
   const defaultName = snapshot.defaultBranch?.name ?? null;
   const headName = snapshot.head.detached ? null : snapshot.head.branch;
   const dirtyByPath = new Map(snapshot.worktrees.map((w) => [w.path, w.dirtyCount]));
@@ -105,6 +107,7 @@ export function BranchList({ snapshot, pinned, branches, roleOf, colorOf, onSele
           role && "is-role role-" + role,
           selectedKey === b.key && "is-selected",
           merged && "is-merged",
+          dimBranch?.(b) && "is-dimmed",
           checks === "failing" ? "has-failing" : (b.annotations.github?.checks?.pending ?? 0) > 0 && "has-running",
         )}
         onClick={() => onSelect(b)}

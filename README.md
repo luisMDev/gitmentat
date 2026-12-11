@@ -115,6 +115,27 @@ tag are (distance from main, CI state, above / in / below the current view);
 clicking one scrolls the graph to it. A rail on the graph's right edge marks
 their position in the loaded history.
 
+### Side-by-side panes
+
+With several repositories shown, the panes sit side by side with draggable
+dividers (shadcn Resizable). Each pane keeps at least 360px. The split is
+stored in localStorage per set of shown repos (`src/web/paneLayout.ts`), so
+hiding a repo and showing it again restores that set's split.
+
+### Contributor filter
+
+The pane header lists the repo's contributors as toggle chips (authors of the
+loaded commits plus branch owners, grouped by email like the owner logic; a PR
+author known only by login joins the matching author). Everyone is on by
+default; "All" turns everyone back on. Turning people off never moves
+anything: what only they touched is drawn in a faint grey (`--lane-dim`).
+A node stays lit when an active person authored it (any commit of a run or
+folded tip); a branch label when an active person owns it or contributed to
+it; a lane when one of its nodes or its owning branch is lit. Key branches
+(main, develop...) light up only through active people's commits on them.
+The choice is stored per repo in localStorage. Logic:
+`src/web/graph/contributors.ts`, tested in `test/contributors.test.ts`.
+
 ### Pull request titles
 
 A branch with a pull request (draft, open, merged or closed) shows the PR's
