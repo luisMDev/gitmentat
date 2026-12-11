@@ -95,6 +95,8 @@ export function GraphCell({
   if (fold?.style === "node") {
     const text = countText(fold.count);
     const small = text.length > 2;
+    // A folded sync merge stays hollow like a merge dot (dashed only when unpushed).
+    const hollow = fold.unpushed || row.isMerge;
     const shape =
       marker?.kind === "role" ? (
         <rect x={cx - 7.5} y={mid - 7.5} width={15} height={15} rx={4} className="dot-role" style={{ fill: roleColor(marker.role) }} />
@@ -105,14 +107,14 @@ export function GraphCell({
           cx={cx}
           cy={mid}
           r={7.5}
-          className={"fold-node" + (fold.unpushed ? " is-unpushed" : "")}
-          style={fold.unpushed ? { stroke: color } : { fill: color, stroke: color }}
+          className={"fold-node" + (fold.unpushed ? " is-unpushed" : "") + (row.isMerge ? " is-merge" : "")}
+          style={hollow ? { stroke: color } : { fill: color, stroke: color }}
         />
       );
     dot = (
       <g>
         {shape}
-        <text x={cx} y={mid} className={"fold-count" + (small ? " is-small" : "") + (fold.unpushed && !marker ? " is-unpushed" : "")} style={fold.unpushed && !marker ? { fill: color } : undefined}>
+        <text x={cx} y={mid} className={"fold-count" + (small ? " is-small" : "") + (hollow && !marker ? " is-unpushed" : "")} style={hollow && !marker ? { fill: color } : undefined}>
           {text}
         </text>
       </g>

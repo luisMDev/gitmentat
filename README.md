@@ -137,9 +137,16 @@ Settings > Commit graph > "Commits behind a branch tip" picks how the count
 shows: "In node" (the number inside the tip's node, default), "On label" ("+N"
 at the end of the branch label) or "Stacked" (a stacked node and "N commits"
 after the labels). Click the row (or Enter / Space) to expand it below the
-tip. Folding only joins a tip that is not a merge, whose only parent starts the
-segment, and that is in the same local / remote class as the segment; merges,
-fork points, failing CI and local / remote boundaries still split it.
+tip. Folding only joins a tip whose only parent starts the segment, and that is
+in the same local / remote class as the segment; merges, fork points, failing
+CI and local / remote boundaries still split it.
+
+A tip that is a sync merge (the branch merging main or another key branch into
+itself, "Merge origin/main into feat/x") folds the same way through its first
+parent: the node stays hollow like a merge dot and keeps its edge to the key
+branch's lane. A merge counts as a sync merge when its other parents are on a
+key branch's first-parent line and its first parent is not. Merges of feature
+branches into main, or of one non-key branch into another, are not folded.
 
 Settings > Commit graph > "Every commit" switches back to the classic graph:
 one row per commit, with messages (stored in localStorage, off by default).

@@ -1701,6 +1701,9 @@
 .graph-cell .fold-node {
   stroke-width: 2;
 }
+.graph-cell .fold-node.is-merge {
+  fill: var(--graph-bg);
+}
 .graph-cell .fold-node.is-unpushed,
 .graph-cell .fold-stack.is-unpushed {
   fill: var(--graph-bg);

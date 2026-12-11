@@ -1,7 +1,8 @@
 // Builds a throwaway git repository for screenshots of the commit graph:
 // long linear runs on several branches, merges, forks, version tags, a branch
-// ahead of its remote, one behind it, a local-only branch, remote-only
-// branches, a linked worktree and a detached worktree. Branches have
+// ahead of its remote, one behind it, one that merged main back in (a sync
+// merge), a local-only branch, remote-only branches, a linked worktree and a
+// detached worktree. Branches have
 // different authors (and some several), so the graph shows who owns each.
 //
 //   bun scripts/demo/make-demo-repo.ts <dir>
@@ -110,7 +111,14 @@ series(repo, "release: bump and changelog", 3, 30, 26, [3]);
 sw("main");
 merge(repo, "release/1.2", "Merge branch 'release/1.2'", 25, 0);
 git(repo, ["tag", "v1.2.0"]);
+// feat/sync-main: forks from main, then merges main back in to catch up (a
+// sync merge), so its tip is a merge over the branch's own commits.
+create("feat/sync-main", "main");
+series(repo, "sync: export button", 3, 23, 15, [4]);
+sw("main");
 series(repo, "main: patch after 1.2", 6, 24, 9, [0, 1]);
+sw("feat/sync-main");
+merge(repo, "main", "Merge origin/main into feat/sync-main", 7, 4);
 sw("develop");
 merge(repo, "main", "Merge branch 'main' into develop", 22, 2);
 series(repo, "dev: settings v2", 8, 21, 6, [2, 1]);
@@ -142,7 +150,7 @@ series(repo, "local: spike", 7, 6, 0.5, [0, 0, 1]);
 
 // Push everything except the local-only branch, with upstreams.
 sw("develop");
-for (const b of ["main", "develop", "feat/login", "feat/search", "release/1.2", "fix/crash", "feat/remote-thing", "fatima/user-guide", "feat/agent-work"]) {
+for (const b of ["main", "develop", "feat/login", "feat/search", "release/1.2", "feat/sync-main", "fix/crash", "feat/remote-thing", "fatima/user-guide", "feat/agent-work"]) {
   git(repo, ["push", "-q", "-u", "origin", b]);
 }
 git(repo, ["push", "-q", "origin", "--tags"]);

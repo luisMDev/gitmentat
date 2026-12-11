@@ -2,7 +2,7 @@
 // visible and the local / remote class of each commit. Pure functions.
 
 import type { Branch, RepoSnapshot } from "../../shared/types.ts";
-import type { GraphLayout } from "./lanes.ts";
+import type { GraphCommit, GraphLayout } from "./lanes.ts";
 import { syncClasses, type BoundaryReason, type SyncClass } from "./segments.ts";
 
 /** Boundaries the snapshot knows about: refs, tags, HEAD, worktrees and failing CI. */
@@ -35,6 +35,30 @@ export function snapshotSyncClasses(snap: RepoSnapshot): Map<string, SyncClass> 
     for (const r of b.remotes) remote.push(r.hash);
   }
   return syncClasses(snap.commits, local, remote);
+}
+
+/**
+ * Commits on the first-parent line of a key branch (local or remote tip):
+ * what a sync merge ("Merge origin/main into feat/x") brings into a branch.
+ * Only first parents are followed, so a feature branch merged into main is
+ * not on main's line.
+ */
+export function keyLineCommits(snap: { commits: readonly GraphCommit[]; branches: readonly Branch[] }, isKey: (b: Branch) => boolean): Set<string> {
+  const byHash = new Map(snap.commits.map((c) => [c.hash, c]));
+  const line = new Set<string>();
+  for (const b of snap.branches) {
+    if (!isKey(b)) continue;
+    for (const tip of [b.local?.hash, ...b.remotes.map((r) => r.hash)]) {
+      let h = tip;
+      while (h && !line.has(h)) {
+        const c = byHash.get(h);
+        if (!c) break;
+        line.add(h);
+        h = c.parents[0];
+      }
+    }
+  }
+  return line;
 }
 
 /**
