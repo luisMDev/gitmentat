@@ -1567,13 +1567,6 @@
   color: var(--muted-foreground);
   background: color-mix(in oklab, var(--muted-foreground) 12%, transparent);
 }
-.graph-cell .run-capsule {
-  stroke-width: 2;
-}
-.graph-cell .run-capsule.is-unpushed {
-  fill: var(--graph-bg);
-  stroke-dasharray: 3 2;
-}
 /* Metro map: thicker lines; plain commits are stations ringed in their lane color. */
 .graph-wrap.is-grouped .graph-cell path {
   stroke-width: 3.5;

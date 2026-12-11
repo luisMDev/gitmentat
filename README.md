@@ -127,10 +127,10 @@ in a tooltip. Branches without a PR show their name (`branchDisplayName` in
 ## Branch segments (the commit graph)
 
 The graph groups linear runs of commits into branch segments, drawn as a metro
-map: each plain stretch of a branch (even a single commit) is one capsule on
-its lane, and its row names the branch, says how many commits it holds and
-whether they are not pushed ("↑ not pushed", hollow dashed capsule) or only on
-the remote. Commit messages, authors and dates are hidden; they show on hover,
+map: each plain stretch of a branch (even a single commit) is one round node
+on its lane with its commit count inside, and its row names the branch, says
+how many commits it holds and whether they are not pushed ("↑ not pushed",
+hollow dashed node) or only on the remote. Commit messages, authors and dates are hidden; they show on hover,
 on a clicked commit, inside an expanded segment, or always with Settings >
 "With messages". CI and agents stay on the branch's tip label, once per
 branch. A segment whose branch ref is gone but was merged with a standard
