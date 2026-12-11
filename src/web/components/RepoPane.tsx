@@ -6,7 +6,7 @@ import { computeGraph } from "../graph/lanes.ts";
 import { displayItems, graphNode, rowOfCommit, segmentCommits, type BoundaryReason, type DisplayItem } from "../graph/segments.ts";
 import { boundaryMarks, keyLineCommits, rowOwners, snapshotSyncClasses } from "../graph/grouping.ts";
 import { useGraphView } from "../graphMode.ts";
-import { dimPaint, lanePaint, roleLanes } from "../graph/roleLanes.ts";
+import { lanePaint, roleLanes } from "../graph/roleLanes.ts";
 import { highlight, repoContributors } from "../graph/contributors.ts";
 import { useLocalStorage } from "../hooks.ts";
 import { ContributorFilter } from "./ContributorFilter.tsx";
@@ -272,7 +272,6 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
         : highlight({ items, layout, owners, isKey: (b) => roles.has(b.key), contributors, active: (k) => !off.has(k) }),
     [off, items, layout, owners, roles, contributors],
   );
-  const shownPaint = useMemo(() => (lit ? dimPaint(paint, lit.laneActive) : paint), [lit, paint]);
 
   const loadingMore = requestedLimit !== null && (snapshot?.commitLimit ?? 0) < requestedLimit;
 
@@ -298,7 +297,7 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
 
   const colorOf = (hash: string) => {
     const i = rowIndex.get(hash);
-    return i === undefined ? null : shownPaint.color(layout.rows[i]!.color);
+    return i === undefined ? null : paint.color(layout.rows[i]!.color);
   };
 
   const focusHash = (hash: string, name: string) => {
@@ -576,8 +575,9 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
                 focus={focus}
                 onLoadMore={loadMore}
                 loadingMore={loadingMore}
-                paint={shownPaint}
+                paint={paint}
                 dimRow={lit ? (i) => !lit.rowActive[i] : undefined}
+                litLines={lit?.lines}
                 dimBranch={lit ? (b) => !lit.branchActive(b) : undefined}
                 markers={markers}
                 rail={rail}

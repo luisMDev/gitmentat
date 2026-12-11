@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import type { GraphRow, Segment } from "../graph/lanes.ts";
-import { roleColor, type LanePaint } from "../graph/roleLanes.ts";
+import { DIM_LANE, roleColor, type LanePaint } from "../graph/roleLanes.ts";
+import type { RowLines } from "../graph/contributors.ts";
 import type { RefRole } from "../roles.ts";
 import type { FoldStyle } from "../graphMode.ts";
 
@@ -66,6 +67,7 @@ export function GraphCell({
   run = null,
   fold = null,
   dimNode = false,
+  lines = null,
 }: {
   row: GraphRow;
   columns: number;
@@ -78,14 +80,16 @@ export function GraphCell({
   fold?: FoldNode | null;
   /** Contributor filter: nobody active authored this node, so it is drawn faint and grey. */
   dimNode?: boolean;
+  /** Contributor filter: which of the row's segments are drawn normally (the rest in DIM_LANE). Null draws them all. */
+  lines?: RowLines | null;
 }) {
   const height = ROW_HEIGHT;
   const w = graphWidth(columns);
   const mid = height / 2;
   const color = paint.color(row.color);
   const cx = x(row.col);
-  const line = (key: string, s: Segment, y1: number, y2: number) => (
-    <path key={key} d={path(s.from, s.to, y1, y2)} className={paint.role(s.color) ? "is-role" : undefined} style={{ stroke: paint.color(s.color) }} />
+  const line = (key: string, s: Segment, y1: number, y2: number, lit: boolean) => (
+    <path key={key} d={path(s.from, s.to, y1, y2)} className={lit && paint.role(s.color) ? "is-role" : undefined} style={{ stroke: lit ? paint.color(s.color) : DIM_LANE }} />
   );
   let dot;
   let under = null;
@@ -147,8 +151,11 @@ export function GraphCell({
   }
   return (
     <svg className="graph-cell" width={w} height={height} aria-hidden="true">
-      {row.top.map((s, i) => line("t" + i, s, 0, mid))}
-      {row.bottom.map((s, i) => line("b" + i, s, mid, height))}
+      {/* Dimmed lines first, so a lit line sharing a column stays on top. */}
+      {row.top.map((s, i) => (lines && !lines.top[i] ? line("t" + i, s, 0, mid, false) : null))}
+      {row.bottom.map((s, i) => (lines && !lines.bottom[i] ? line("b" + i, s, mid, height, false) : null))}
+      {row.top.map((s, i) => (lines && !lines.top[i] ? null : line("t" + i, s, 0, mid, true)))}
+      {row.bottom.map((s, i) => (lines && !lines.bottom[i] ? null : line("b" + i, s, mid, height, true)))}
       <g className={dimNode ? "node-dim" : undefined}>
         {under}
         {dot}

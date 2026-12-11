@@ -4,6 +4,7 @@ import type { Branch, Commit, RepoSnapshot } from "../../shared/types.ts";
 import type { GraphLayout } from "../graph/lanes.ts";
 import { roleColor, type LanePaint } from "../graph/roleLanes.ts";
 import type { BoundaryReason, DisplayItem, SyncClass } from "../graph/segments.ts";
+import type { RowLines } from "../graph/contributors.ts";
 import { mergedBranchName } from "../graph/grouping.ts";
 import type { RefRole } from "../roles.ts";
 import type { ViewportStore } from "../viewport.ts";
@@ -51,6 +52,8 @@ interface Props {
   paint: LanePaint;
   /** Contributor filter: rows whose node no active person authored (drawn faint). */
   dimRow?: (row: number) => boolean;
+  /** Contributor filter: the line segments of each row drawn normally (the rest dimmed). */
+  litLines?: readonly RowLines[];
   /** Contributor filter: branches no active person worked on (labels drawn faint). */
   dimBranch?: (b: Branch) => boolean;
   markers: ReadonlyMap<string, CommitMarker>;
@@ -115,7 +118,7 @@ function SyncTag({ cls }: { cls: SyncClass | undefined }) {
 
 export function CommitGraph(props: Props) {
   const { snapshot, items, layout, now, focus, onLoadMore, loadingMore, paint, markers, rail, rowIndex, viewport, onFocus } = props;
-  const { grouped, messages, syncClass, owners, runCount, reasons, onToggleRun, onSetAll, allExpanded, fold, dimRow, dimBranch } = props;
+  const { grouped, messages, syncClass, owners, runCount, reasons, onToggleRun, onSetAll, allExpanded, fold, dimRow, litLines, dimBranch } = props;
   const labels = useMemo(() => labelsByCommit(snapshot), [snapshot]);
   const columns = Math.min(layout.width, MAX_COLUMNS);
   const gw = graphWidth(columns);
@@ -263,7 +266,7 @@ export function CommitGraph(props: Props) {
           onClick={() => toggle(item.id)}
           onKeyDown={onKey}
         >
-          <GraphCell row={row} columns={columns} isHead={false} paint={paint} marker={null} run={{ count: n, unpushed: cls === "unpushed" }} dimNode={dim} />
+          <GraphCell row={row} columns={columns} isHead={false} paint={paint} marker={null} run={{ count: n, unpushed: cls === "unpushed" }} dimNode={dim} lines={litLines?.[i] ?? null} />
           <div className="commit-main">{body}</div>
           {compact ? null : (
             <>
@@ -336,7 +339,7 @@ export function CommitGraph(props: Props) {
         onKeyDown={folded ? onFoldKey : undefined}
         onClick={folded ? () => toggle(folded.id) : compact ? () => setSelected(isSel ? null : c.hash) : undefined}
       >
-        <GraphCell row={row} columns={columns} isHead={c.hash === headHash} paint={paint} marker={markers.get(c.hash) ?? null} fold={foldNode} dimNode={dim} />
+        <GraphCell row={row} columns={columns} isHead={c.hash === headHash} paint={paint} marker={markers.get(c.hash) ?? null} fold={foldNode} dimNode={dim} lines={litLines?.[i] ?? null} />
         <div className="commit-main">
           {inRun && inRun.index === 0 ? (
             <button

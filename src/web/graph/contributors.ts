@@ -80,11 +80,17 @@ export function repoContributors(commits: readonly Commit[], branches: readonly 
   return { people, keyOfCommit, keyOfPerson };
 }
 
+/** Which lines of one graph row are drawn normally, parallel to the row's `top` and `bottom` segments. */
+export interface RowLines {
+  top: boolean[];
+  bottom: boolean[];
+}
+
 export interface Highlight {
   /** Per display row: its node (commit, folded tip or run) has an active author. */
   rowActive: boolean[];
-  /** Lane colors drawn normally; every other lane is dimmed. */
-  laneActive: ReadonlySet<number>;
+  /** Per display row: the line segments drawn normally; every other segment is dimmed. */
+  lines: RowLines[];
   /** Branch labels drawn normally. */
   branchActive: (b: Branch) => boolean;
 }
@@ -106,7 +112,10 @@ export interface HighlightInput {
  * - a node when an active person authored it (a run or folded tip: any of its commits);
  * - a branch when an active person owns it or contributed to it; a key branch
  *   only when one of its rows is lit (main does not light up for everyone);
- * - a lane when one of its nodes is lit or the branch owning it is lit.
+ * - a lane's line from its topmost lit node all the way down, with no gaps
+ *   (nodes by other people on it stay dim, only the line is lit); above that
+ *   node the lane stays dim;
+ * - the merge curves out of a lit merge, down to the parent they reach.
  * Layout never changes; the rest is only dimmed.
  */
 export function highlight(input: HighlightInput): Highlight {
@@ -133,12 +142,59 @@ export function highlight(input: HighlightInput): Highlight {
   });
   const branchActive = (b: Branch) => (isKey(b) ? keyLit.has(b) : byPeople(b));
 
-  const laneActive = new Set<number>();
+  return { rowActive, lines: litLines(layout, rowActive), branchActive };
+}
+
+/**
+ * Lit segments of every row.
+ *
+ * Lanes: a lane is one color index of the layout (see computeGraph). Its line
+ * is lit from its topmost lit node down to its end, history included, so it
+ * never goes dim, lit, dim again: the bottom half of that node's row and every
+ * segment of that color below it are lit. Above that node the lane is dim.
+ * Where the lane ends by converging into another lane's node, the light stops:
+ * the other lane is lit only from its own topmost lit node.
+ *
+ * Merge curves: a curve out of a lit merge is lit and so is the line carrying
+ * it down to the parent it reaches. Below that parent, the parent's lane is
+ * lit only by its own rule (a merge does not light the merged branch's
+ * history). A curve out of a dim merge stays dim, even into a lit lane.
+ *
+ * Every segment of a row belongs to one column's line: a top segment continues
+ * the line that came out of the row above at its `from` column; a bottom
+ * segment either goes on with a line passing through (`from === to`, not the
+ * node's column) or starts an edge out of the node (the straight line at the
+ * node's column, or a merge curve to a further parent).
+ */
+export function litLines(layout: GraphLayout, rowActive: readonly boolean[]): RowLines[] {
+  /** Topmost lit row of each lane color. */
+  const firstLit = new Map<number, number>();
   layout.rows.forEach((row, i) => {
-    const b = owners[i];
-    if (rowActive[i] || (b && !isKey(b) && byPeople(b))) laneActive.add(row.color);
+    if (rowActive[i] && !firstLit.has(row.color)) firstLit.set(row.color, i);
   });
-  return { rowActive, laneActive, branchActive };
+  const laneLit = (color: number, i: number, bottom: boolean) => {
+    const f = firstLit.get(color);
+    return f !== undefined && (bottom ? f <= i : f < i);
+  };
+  /** Columns carrying a merge curve out of a lit merge, as they leave the previous row. */
+  let merged: boolean[] = [];
+  return layout.rows.map((row, i) => {
+    const node = rowActive[i] ?? false;
+    const top = row.top.map((s) => laneLit(s.color, i, false) || (merged[s.from] ?? false));
+    const next: boolean[] = [];
+    const bottom = row.bottom.map((s) => {
+      if (s.from !== s.to) {
+        // A merge curve: lit only out of a lit merge.
+        if (node) next[s.to] = true;
+        return node;
+      }
+      const carried = s.from !== row.col && (merged[s.from] ?? false);
+      if (carried) next[s.to] = true;
+      return laneLit(s.color, i, true) || carried;
+    });
+    merged = next;
+    return { top, bottom };
+  });
 }
 
 /** True when `key` is the only person turned on. */

@@ -34,16 +34,8 @@ export interface LanePaint {
   role(index: number): RefRole | null;
 }
 
-/** Color of a dimmed lane (contributor filter): a very light, faint grey. */
+/** Color of a dimmed line segment (contributor filter): a very light, faint grey. */
 export const DIM_LANE = "var(--lane-dim)";
-
-/** `paint` with every lane outside `lit` drawn in DIM_LANE and never as a key lane. */
-export function dimPaint(paint: LanePaint, lit: ReadonlySet<number>): LanePaint {
-  return {
-    color: (i) => (lit.has(i) ? paint.color(i) : DIM_LANE),
-    role: (i) => (lit.has(i) ? paint.role(i) : null),
-  };
-}
 
 export function lanePaint(owners: ReadonlyMap<number, RefRole>): LanePaint {
   return {
