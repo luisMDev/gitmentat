@@ -4,9 +4,9 @@
 
    Performance rule for the Tauri webview: backdrop-filter is only used on
    layers that float over other content (top bar, detail panel, popovers,
-   menus). Panes, the branch list and the commit graph are translucent
-   without blur: they sit on a flat background, where a blur would look the
-   same and cost a full-surface filter on every scroll frame. */
+   menus). Panes (X-style cards, see --pane-*), the branch list and the
+   commit graph have no blur: they sit on a flat background, where a blur
+   would look the same and cost a full-surface filter on every scroll frame. */
 
 @import "tailwindcss";
 @import "tw-animate-css";
@@ -52,6 +52,18 @@
   --hover: oklch(0.22 0.02 262 / 0.05);
   --selected: oklch(0.52 0.17 258 / 0.12);
 
+  /* Repository pane card, modelled on the X.com right-column panels: a
+     surface a step off the wallpaper, a sheen from the top-left corner and a
+     hairline border. X uses a diagonal linear gradient on short cards; panes
+     are tall, so the sheen is an ellipse of fixed height that fades out
+     around the header and leaves the commit graph on the flat --pane-bg,
+     which --graph-bg matches. */
+  --pane-bg: oklch(0.99 0.002 255 / 0.78);
+  --pane-sheen: radial-gradient(130% 440px at 0 0, oklch(1 0 0 / 0.9) 20%, oklch(1 0 0 / 0) 100%);
+  --pane-border: oklch(0.22 0.02 262 / 0.1);
+  --pane-shadow: 0 1px 2px oklch(0.2 0.03 262 / 0.05), 0 10px 28px -12px oklch(0.25 0.05 262 / 0.12);
+  --pane-radius: 16px;
+
   /* Status colors, tuned for contrast on light glass */
   --ok: oklch(0.55 0.14 150);
   --warn: oklch(0.6 0.15 70);
@@ -76,7 +88,7 @@
   --lane-8: #ae003b; /* pink */
   --lane-9: #00ae6e; /* teal */
   --lane-10: #2e00ae; /* indigo */
-  --graph-bg: oklch(0.985 0.004 255);
+  --graph-bg: oklch(0.99 0.003 255);
 
   /* Key ref roles (main, development, staging, production, release).
      Solid fills carry white ink in light mode (contrast >= 5:1); the
@@ -128,7 +140,7 @@
   --input: oklch(1 0 0 / 0.1);
   --ring: oklch(1 0 0 / 0.35);
 
-  --wallpaper: oklch(0.145 0.002 286);
+  --wallpaper: oklch(0.12 0.002 286);
   --glass: oklch(1 0 0 / 0.028);
   --glass-strong: oklch(0.175 0.003 286 / 0.86);
   --glass-subtle: oklch(1 0 0 / 0.035);
@@ -139,6 +151,13 @@
   --glass-blur: 16px;
   --hover: oklch(1 0 0 / 0.04);
   --selected: oklch(1 0 0 / 0.075);
+
+  /* Pane card on black, as on X: same near-black as the page, set apart by
+     a 6% white sheen toward the top-left and a low-contrast hairline. */
+  --pane-bg: oklch(0.12 0.002 286);
+  --pane-sheen: radial-gradient(130% 440px at 0 0, oklch(1 0 0 / 0.06) 20%, oklch(1 0 0 / 0) 100%);
+  --pane-border: oklch(1 0 0 / 0.08);
+  --pane-shadow: none;
 
   --ok: oklch(0.74 0.11 155);
   --warn: oklch(0.79 0.1 78);
@@ -163,7 +182,7 @@
   --lane-8: #d9004a; /* pink */
   --lane-9: #00d98a; /* teal */
   --lane-10: #3a00d9; /* indigo */
-  --graph-bg: oklch(0.16 0.002 286);
+  --graph-bg: var(--pane-bg);
 
   --role-main: oklch(0.76 0.09 268);
   --lane-dim: oklch(0.85 0 0 / 0.14);

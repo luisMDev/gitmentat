@@ -354,7 +354,7 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
   return (
     <GithubContext.Provider value={ghContext}>
       <PersonKeyContext.Provider value={contributors.keyOfPerson}>
-        <section className="pane glass" aria-label={repo.name}>
+        <section className="pane" aria-label={repo.name}>
           <header className="pane-header">
             <div className="flex min-w-0 items-center gap-2">
               <h2 className="truncate text-base font-semibold tracking-tight">{repo.name}</h2>
