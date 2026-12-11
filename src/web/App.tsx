@@ -1,8 +1,12 @@
+import * as React from "react";
 import { useAppState, type ServerExit } from "./store.ts";
 import { useLocalStorage, useNow } from "./hooks.ts";
 import { AddRepoForm, TopBar } from "./components/TopBar.tsx";
 import { RepoPane } from "./components/RepoPane.tsx";
 import { cn } from "./lib/utils.ts";
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./components/ui/resizable.tsx";
+import { paneLayoutKey, validPaneLayout } from "./paneLayout.ts";
+import type { Layout, LayoutChangedMeta } from "react-resizable-panels";
 
 function EmptyCard({ children, role }: { children: React.ReactNode; role?: string }) {
   return (
@@ -32,6 +36,54 @@ function ServerStopped({ exit }: { exit: ServerExit }) {
   );
 }
 
+/** Narrowest a repo pane can be dragged to. */
+const PANE_MIN_PX = 360;
+
+function readLayout(ids: readonly string[]): Record<string, number> | undefined {
+  try {
+    const raw = localStorage.getItem(paneLayoutKey(ids));
+    return validPaneLayout(raw === null ? null : JSON.parse(raw), ids) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Repo panes side by side, split by draggable dividers. The split is stored
+ * per set of open repos, so showing or hiding one restores that set's split.
+ */
+function PaneGroup({ ids, children }: { ids: readonly string[]; children: (id: string) => React.ReactNode }) {
+  const key = paneLayoutKey(ids);
+  const save = (layout: Layout, meta: LayoutChangedMeta) => {
+    // Only the user's drags are a choice worth keeping; window resizes are not.
+    if (!meta.isUserInteraction) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(layout));
+    } catch {
+      // Storage blocked: the split lasts for this session only.
+    }
+  };
+  if (ids.length === 1) return <div className="pane-slot">{children(ids[0]!)}</div>;
+  return (
+    // Remount per set of panes so the stored split of that set is applied.
+    <ResizablePanelGroup key={key} id={key} orientation="horizontal" defaultLayout={readLayout(ids)} onLayoutChanged={save} className="pane-group">
+      {ids.map((id, i) => (
+        <React.Fragment key={id}>
+          {i > 0 ? (
+            <ResizableHandle
+              withHandle
+              className="pane-divider w-3 bg-transparent after:w-3 [&>div]:h-10 [&>div]:bg-border hover:[&>div]:bg-ring focus-visible:[&>div]:bg-ring data-[separator=active]:[&>div]:bg-ring"
+            />
+          ) : null}
+          <ResizablePanel id={id} minSize={PANE_MIN_PX} className="pane-slot">
+            {children(id)}
+          </ResizablePanel>
+        </React.Fragment>
+      ))}
+    </ResizablePanelGroup>
+  );
+}
+
 export function App() {
   const state = useAppState();
   const now = useNow(5_000);
@@ -57,7 +109,7 @@ export function App() {
           The server is not answering. Showing the last data it sent; reconnecting…
         </div>
       ) : null}
-      <main className={cn("flex min-h-0 flex-1 gap-3 p-3", stale && "opacity-60 saturate-50")}>
+      <main className={cn("flex min-h-0 flex-1 p-3", stale && "opacity-60 saturate-50")}>
         {state.serverExit ? (
           <ServerStopped exit={state.serverExit} />
         ) : !state.loaded ? (
@@ -75,17 +127,22 @@ export function App() {
             <p className="text-muted-foreground">All repositories are hidden. Click a name in the top bar to show it.</p>
           </EmptyCard>
         ) : (
-          visible.map((r) => (
-            <RepoPane
-              key={r.id}
-              repo={r}
-              snapshot={state.snapshots[r.id]}
-              sync={state.sync[r.id]}
-              github={state.github[r.id]}
-              now={now}
-              onHide={() => toggle(r.id)}
-            />
-          ))
+          <PaneGroup ids={visible.map((r) => r.id)}>
+            {(id) => {
+              const r = visible.find((v) => v.id === id)!;
+              return (
+                <RepoPane
+                  key={r.id}
+                  repo={r}
+                  snapshot={state.snapshots[r.id]}
+                  sync={state.sync[r.id]}
+                  github={state.github[r.id]}
+                  now={now}
+                  onHide={() => toggle(r.id)}
+                />
+              );
+            }}
+          </PaneGroup>
         )}
       </main>
     </div>

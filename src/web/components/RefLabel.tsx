@@ -51,7 +51,20 @@ export function BranchName({ name, details, className }: { name: ReturnType<type
  * One ref pill. `now` adds the branch owner to the title; `extra` is drawn at
  * the end of the pill (the folded commit count).
  */
-export function RefLabel({ label, color, now, extra = null }: { label: CommitLabel; color: string; now?: number; extra?: ReactNode }) {
+export function RefLabel({
+  label,
+  color,
+  now,
+  extra = null,
+  dimmed = false,
+}: {
+  label: CommitLabel;
+  color: string;
+  now?: number;
+  extra?: ReactNode;
+  /** Drawn faint: the contributor filter turned off everyone who worked on it. */
+  dimmed?: boolean;
+}) {
   const ownerLine = (b: { owner?: BranchOwnership | null }) =>
     b.owner && now !== undefined ? "\n" + ownerSummary(b.owner, now) : "";
   const style = { "--lane": color } as CSSProperties;
@@ -59,7 +72,7 @@ export function RefLabel({ label, color, now, extra = null }: { label: CommitLab
 
   if (label.kind === "detached") {
     return (
-      <span className="ref ref-detached" style={style} title={"Detached HEAD in " + displayPath(label.worktree.path)}>
+      <span className={cn("ref ref-detached", dimmed && "is-dimmed")} style={style} title={"Detached HEAD in " + displayPath(label.worktree.path)}>
         <span className="ref-head">HEAD</span>
         {!label.worktree.isMain ? <span className="ref-name">{worktreeName(label.worktree)}</span> : null}
         <AgentBadges agents={label.agents} placement="label" onOpen={() => open({ kind: "agents" })} />
@@ -70,14 +83,14 @@ export function RefLabel({ label, color, now, extra = null }: { label: CommitLab
   if (label.kind === "tag") {
     if (label.role) {
       return (
-        <span className={cn("ref ref-tag ref-role", "role-" + label.role)} title={"Version tag " + label.name}>
+        <span className={cn("ref ref-tag ref-role", "role-" + label.role, dimmed && "is-dimmed")} title={"Version tag " + label.name}>
           <Icon name="tag" size={10} />
           <span className="ref-name">{label.name}</span>
         </span>
       );
     }
     return (
-      <span className="ref ref-tag" title={"Tag " + label.name}>
+      <span className={cn("ref ref-tag", dimmed && "is-dimmed")} title={"Tag " + label.name}>
         <Icon name="tag" size={10} />
         <span className="ref-name">{label.name}</span>
       </span>
@@ -91,7 +104,7 @@ export function RefLabel({ label, color, now, extra = null }: { label: CommitLab
     const where = (b.local ? "local " + b.name + " is elsewhere" : "remote only") + (b.local ? "" : ownerLine(b));
     return (
       <span
-        className={cn("ref ref-remote", merged && "is-merged", label.role && "ref-role role-" + label.role)}
+        className={cn("ref ref-remote", dimmed && "is-dimmed", merged && "is-merged", label.role && "ref-role role-" + label.role)}
         style={style}
         title={name.isPrTitle ? undefined : (label.role ? ROLE_META[label.role].title + ": " : "") + label.remote.fullName + " (" + where + ")"}
       >
@@ -119,7 +132,7 @@ export function RefLabel({ label, color, now, extra = null }: { label: CommitLab
   if (merged) titleParts.push("merged into " + "the default branch");
   return (
     <span
-      className={cn("ref ref-branch", isHead && "is-head", merged && "is-merged", worktree && "in-worktree", role && "ref-role role-" + role)}
+      className={cn("ref ref-branch", dimmed && "is-dimmed", isHead && "is-head", merged && "is-merged", worktree && "in-worktree", role && "ref-role role-" + role)}
       style={style}
       title={name.isPrTitle ? undefined : titleParts.join(", ") + ownerLine(branch)}
     >

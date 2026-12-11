@@ -21,7 +21,11 @@ export function useLocalStorage<T>(key: string, initial: T): [T, (v: T) => void]
   });
   const set = (v: T) => {
     setValue(v);
-    localStorage.setItem(key, JSON.stringify(v));
+    try {
+      localStorage.setItem(key, JSON.stringify(v));
+    } catch {
+      // Storage full or blocked (private window): the value lives for this session only.
+    }
   };
   return [value, set];
 }

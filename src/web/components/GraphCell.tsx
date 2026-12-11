@@ -59,6 +59,7 @@ export function GraphCell({
   marker,
   run = null,
   fold = null,
+  dimNode = false,
 }: {
   row: GraphRow;
   columns: number;
@@ -69,6 +70,8 @@ export function GraphCell({
   run?: RunNode | null;
   /** Set when a run is folded into this tip. */
   fold?: FoldNode | null;
+  /** Contributor filter: nobody active authored this node, so it is drawn faint and grey. */
+  dimNode?: boolean;
 }) {
   const height = ROW_HEIGHT;
   const w = graphWidth(columns);
@@ -152,8 +155,10 @@ export function GraphCell({
     <svg className="graph-cell" width={w} height={height} aria-hidden="true">
       {row.top.map((s, i) => line("t" + i, s, 0, mid))}
       {row.bottom.map((s, i) => line("b" + i, s, mid, height))}
-      {under}
-      {dot}
+      <g className={dimNode ? "node-dim" : undefined}>
+        {under}
+        {dot}
+      </g>
       {/* HEAD on a marked commit: keep the marker, ring it in the HEAD color. */}
       {isHead && (marker || fold?.style === "node") ? <circle cx={cx} cy={mid} r={fold?.style === "node" ? 10.5 : 8.5} className="dot-head-ring" /> : null}
     </svg>
