@@ -34,7 +34,8 @@ export function AgentBadges({ agents, placement, onOpen }: { agents: AgentInfo[]
   if (agents.length === 0) return placement === "row" ? <span className="ag ag-row is-empty" /> : null;
   const shown = agents.slice(0, VISIBLE[placement]);
   const more = agents.length - shown.length;
-  const title = agents.map(agentLine).join("\n") + (onOpen ? "\nClick for details" : "");
+  // In a graph branch label the hover card lists the agents; no native title there.
+  const title = placement === "row" ? agents.map(agentLine).join("\n") + (onOpen ? "\nClick for details" : "") : "";
   const open = (e: MouseEvent | KeyboardEvent) => {
     if (!onOpen) return;
     e.stopPropagation();

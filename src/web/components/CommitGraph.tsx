@@ -10,7 +10,6 @@ import type { ViewportStore } from "../viewport.ts";
 import { fullDate, relativeTime, shortHash } from "../format.ts";
 import { labelText, labelsByCommit, type CommitLabel } from "../model.ts";
 import type { FoldStyle } from "../graphMode.ts";
-import { OwnerChip } from "./OwnerChip.tsx";
 import { GraphCell, LANE_WIDTH, ROW_HEIGHT, graphWidth, type CommitMarker } from "./GraphCell.tsx";
 import { RefLabel } from "./RefLabel.tsx";
 import { Icon } from "./Icon.tsx";
@@ -112,24 +111,6 @@ function SyncTag({ cls }: { cls: SyncClass | undefined }) {
       </span>
     );
   return null;
-}
-
-/** The branch a label names, when its owner should show next to it: not key branches, once per branch. */
-function ownedBranch(l: CommitLabel) {
-  if (l.kind === "branch" && !l.role) return l.branch;
-  if (l.kind === "remote" && !l.role && !l.branch.local) return l.branch;
-  return null;
-}
-
-function LabelWithOwner({ label, color, now, extra, dimmed }: { label: CommitLabel; color: string; now: number; extra: ReactNode; dimmed: boolean }) {
-  const b = ownedBranch(label);
-  const ownership = b?.owner ?? null;
-  return (
-    <>
-      <RefLabel label={label} color={color} now={now} extra={extra} dimmed={dimmed} />
-      {ownership ? <OwnerChip ownership={ownership} now={now} className={dimmed ? "is-dimmed" : undefined} /> : null}
-    </>
-  );
 }
 
 export function CommitGraph(props: Props) {
@@ -373,7 +354,7 @@ export function CommitGraph(props: Props) {
             </button>
           ) : null}
           {shown.map((l, j) => (
-            <LabelWithOwner key={j} label={l} color={color} now={now} extra={j === foldLabel ? foldChip : null} dimmed={labelDim(l)} />
+            <RefLabel key={j} label={l} color={color} now={now} commit={c} extra={j === foldLabel ? foldChip : null} dimmed={labelDim(l)} />
           ))}
           {folded && fold === "label" && foldLabel < 0 ? foldChip : null}
           {folded && fold === "stack" ? <span className="run-text fold-text">{plural(folded.commits.length, "commit")}</span> : null}

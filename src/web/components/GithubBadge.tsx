@@ -113,7 +113,8 @@ export function GithubBadge({ branch, placement }: { branch: Branch; placement: 
       tabIndex={0}
       onClick={openDetail}
       onKeyDown={onKey}
-      title={summaryTitle(g) + (status?.stale ? "\n(GitHub data is stale)" : "")}
+      // In a graph label the branch's hover card carries this summary.
+      title={placement === "row" ? summaryTitle(g) + (status?.stale ? "\n(GitHub data is stale)" : "") : undefined}
     >
       {placement === "row" ? (
         <>
@@ -125,7 +126,7 @@ export function GithubBadge({ branch, placement }: { branch: Branch; placement: 
         <>
           {pr ? <PrChip pr={pr} /> : null}
           {g.checks ? <ChecksChip checks={g.checks} placement="label" /> : null}
-          {live && pr.mergeable === "conflicting" ? <span className="gh-conflict" title="Merge conflicts"><Icon name="conflict" size={10} /></span> : null}
+          {live && pr.mergeable === "conflicting" ? <span className="gh-conflict"><Icon name="conflict" size={10} /></span> : null}
         </>
       )}
     </span>
