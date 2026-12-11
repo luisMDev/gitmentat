@@ -127,7 +127,8 @@ hiding a repo and showing it again restores that set's split.
 The pane header lists the repo's contributors as toggle chips (authors of the
 loaded commits plus branch owners, grouped by email like the owner logic; a PR
 author known only by login joins the matching author). Everyone is on by
-default; "All" turns everyone back on. Turning people off never moves
+default; "All" turns everyone back on. Right-click on a chip shows only that
+person; right-click again on the same chip turns everyone back on. Turning people off never moves
 anything: what only they touched is drawn in a faint grey (`--lane-dim`).
 A node stays lit when an active person authored it (any commit of a run or
 folded tip); a branch label when an active person owns it or contributed to
@@ -188,7 +189,9 @@ tip, has a local or remote branch, a tag, is HEAD or a worktree's commit, or is
 the commit of failing checks. A segment is a chain of the other commits, each
 the only parent of the previous one, and never mixes local-only, remote-only
 and pushed commits. A collapsed segment is one node with its oldest commit's
-parents, so the lanes stay continuous and keep their colors.
+parents, so the lanes stay continuous and keep their colors. A merge row with
+no label stays blank in the branches-only view; hovering it shows the merge
+message, short hash, author and age in a tooltip.
 
 ### Branch owners
 

@@ -152,3 +152,18 @@ export function highlight(input: HighlightInput): Highlight {
   });
   return { rowActive, laneActive, branchActive };
 }
+
+/** True when `key` is the only person turned on. */
+export function isSolo(people: readonly string[], off: ReadonlySet<string>, key: string): boolean {
+  return people.includes(key) && people.every((k) => (k === key) !== off.has(k));
+}
+
+/**
+ * Right-click on a contributor chip: show only that person (everyone else
+ * off), or, when they already are the only one on, turn everyone back on.
+ * Returns the new list of people turned off.
+ */
+export function soloToggle(people: readonly string[], off: ReadonlySet<string>, key: string): string[] {
+  if (!people.includes(key) || isSolo(people, off, key)) return [];
+  return people.filter((k) => k !== key);
+}

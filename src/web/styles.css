@@ -1496,6 +1496,10 @@
 .commit-row.is-compact.is-selected .commit-meta {
   display: inline;
 }
+/* Label-less merge rows stay blank on hover: the message shows in a tooltip. */
+.commit-row.is-compact.is-merge-tip:not(.is-selected) :is(.commit-subject, .commit-meta) {
+  display: none;
+}
 .commit-row.is-compact {
   cursor: default;
 }
