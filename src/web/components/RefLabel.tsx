@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactElement, ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { Commit } from "../../shared/types.ts";
 import type { CommitLabel } from "../model.ts";
 import { branchDisplayName, worktreeName } from "../model.ts";
@@ -10,8 +10,8 @@ import { agentLine } from "../agentModel.ts";
 import { useGithubPane } from "../githubContext.ts";
 import { cn } from "../lib/utils.ts";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
-import { branchCard, isMergedLabel, isMergedRemote, ownedBranch, type BranchCardModel } from "../branchCard.ts";
-import { BranchCard } from "./BranchCard.tsx";
+import { branchCard, isMergedLabel, isMergedRemote, ownedBranch } from "../branchCard.ts";
+import { BranchHoverCard } from "./BranchCard.tsx";
 import { OwnerAvatar } from "./OwnerChip.tsx";
 
 function SyncCounts({ ahead, behind }: { ahead: number | null; behind: number | null }) {
@@ -21,48 +21,6 @@ function SyncCounts({ ahead, behind }: { ahead: number | null; behind: number | 
       {ahead ? "↑" + ahead : null}
       {behind ? "↓" + behind : null}
     </span>
-  );
-}
-
-/**
- * The name part of a branch label. A branch with a pull request shows the PR
- * title (truncated by CSS); hovering or focusing it shows the ref name and
- * `details` in a tooltip, which replaces the pill's native title.
- */
-export function BranchName({ name, details, className }: { name: ReturnType<typeof branchDisplayName>; details: string; className: string }) {
-  if (!name.isPrTitle) return <span className={className}>{name.text}</span>;
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span className={cn(className, "is-pr-title")} tabIndex={0} aria-label={name.text + " (branch " + name.refName + ")"}>
-          {name.text}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent side="top" className="ref-tip">
-        <div className="ref-tip-body">
-          <span className="ref-tip-name">{name.refName}</span>
-          <span className="ref-tip-title">{name.text}</span>
-          {details ? <span className="ref-tip-note">{details}</span> : null}
-        </div>
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-/**
- * Hover card around a branch pill: the pill keeps the same size and content
- * hovered or not, and the card carries everything else (owner, PR, tip commit,
- * checks, agents). `title=""` keeps the row's native tooltip from showing too.
- */
-function WithCard({ card, now, children }: { card: BranchCardModel | null; now: number; children: ReactElement }) {
-  if (!card) return children;
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{children}</TooltipTrigger>
-      <TooltipContent side="bottom" align="start" className="ref-card">
-        <BranchCard card={card} now={now} />
-      </TooltipContent>
-    </Tooltip>
   );
 }
 
@@ -127,7 +85,7 @@ export function RefLabel({
     const merged = isMergedRemote(label);
     const name = branchDisplayName(b, label.remote.fullName);
     return (
-      <WithCard card={card} now={now ?? 0}>
+      <BranchHoverCard card={card} now={now ?? 0}>
         <span
           className={cn("ref ref-remote", dimmed && "is-dimmed", merged && "is-merged", label.role && "ref-role role-" + label.role)}
           style={style}
@@ -142,7 +100,7 @@ export function RefLabel({
           {b.local ? null : <BranchAnnotationsSlot branch={b} placement="label" />}
           {extra}
         </span>
-      </WithCard>
+      </BranchHoverCard>
     );
   }
 
@@ -151,7 +109,7 @@ export function RefLabel({
   const merged = isMergedLabel(label);
   const name = branchDisplayName(branch, branch.name);
   return (
-    <WithCard card={card} now={now ?? 0}>
+    <BranchHoverCard card={card} now={now ?? 0}>
       <span
         className={cn("ref ref-branch", dimmed && "is-dimmed", isHead && "is-head", merged && "is-merged", worktree && "in-worktree", role && "ref-role role-" + role)}
         style={style}
@@ -174,6 +132,6 @@ export function RefLabel({
         ) : null}
         {extra}
       </span>
-    </WithCard>
+    </BranchHoverCard>
   );
 }

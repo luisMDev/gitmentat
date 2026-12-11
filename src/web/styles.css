@@ -338,6 +338,12 @@
   color: var(--muted-foreground);
   cursor: default;
 }
+/* Fixed slot so names line up whether or not a row has an owner avatar. */
+.branch-owner-slot {
+  display: inline-flex;
+  flex: 0 0 16px;
+  width: 16px;
+}
 .branch-row.is-merged .branch-name-text {
   color: var(--muted-foreground);
 }
@@ -615,23 +621,9 @@
 .branch-name-text.is-pr-title {
   cursor: default;
 }
-.ref-tip {
-  padding: 6px 9px;
-}
-.ref-tip-body {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  max-width: 320px;
-}
 .ref-tip-name {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-weight: 600;
-}
-.ref-tip-title,
-.ref-tip-note {
-  opacity: 0.75;
-  white-space: pre-line;
 }
 .ref-card {
   display: block;
@@ -1712,14 +1704,6 @@
   margin-top: 2px;
   opacity: 0.7;
   max-width: 280px;
-}
-.branch-owner {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-  font-size: 11.5px;
-  color: var(--muted-foreground);
 }
 
 /* A branch tip with the run behind it folded in --------------------------------- */

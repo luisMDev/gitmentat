@@ -1,5 +1,25 @@
+import type { ReactElement } from "react";
 import type { BranchCardModel } from "../branchCard.ts";
 import { OwnerDetails } from "./OwnerChip.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
+
+/**
+ * Hover card around a branch's name (graph label or branch list row): the
+ * trigger keeps the same size and content hovered or not, and the card
+ * carries everything else. The trigger should set `title=""` so an
+ * ancestor's native tooltip does not show too.
+ */
+export function BranchHoverCard({ card, now, children }: { card: BranchCardModel | null; now: number; children: ReactElement }) {
+  if (!card) return children;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="bottom" align="start" className="ref-card">
+        <BranchCard card={card} now={now} />
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 /**
  * Everything about a branch label, shown on hover so the label itself stays a

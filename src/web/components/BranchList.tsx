@@ -1,15 +1,14 @@
 import type { CSSProperties } from "react";
 import { Check, Cloud, FolderGit2, Laptop } from "lucide-react";
 import type { Branch, RepoSnapshot } from "../../shared/types.ts";
-import { displayPath } from "../format.ts";
 import { checksStateOf, isMergedBranch } from "../githubModel.ts";
 import { cn } from "../lib/utils.ts";
 import { BranchAnnotationsSlot } from "./BranchAnnotationsSlot.tsx";
 import { OwnerAvatar } from "./OwnerChip.tsx";
-import { BranchName } from "./RefLabel.tsx";
+import { BranchHoverCard } from "./BranchCard.tsx";
+import { branchRowCard } from "../branchCard.ts";
 import { branchDisplayName } from "../model.ts";
-import { ownerSummary, shortName } from "../ownerModel.ts";
-import { ROLE_META, type RefRole } from "../roles.ts";
+import type { RefRole } from "../roles.ts";
 
 /** Local-only and remote-only branches get an icon; the common case (both) stays quiet. */
 function Presence({ branch }: { branch: Branch }) {
@@ -83,6 +82,8 @@ export function BranchList({ snapshot, pinned, branches, roleOf, colorOf, onSele
   const defaultName = snapshot.defaultBranch?.name ?? null;
   const headName = snapshot.head.detached ? null : snapshot.head.branch;
   const dirtyByPath = new Map(snapshot.worktrees.map((w) => [w.path, w.dirtyCount]));
+  const commitByHash = new Map(snapshot.commits.map((c) => [c.hash, c]));
+  const now = Date.now();
   const row = (b: Branch) => {
     const role = roleOf(b);
     const color = colorOf(b.tipHash);
@@ -93,10 +94,9 @@ export function BranchList({ snapshot, pinned, branches, roleOf, colorOf, onSele
     const merged = (!role || role === "release") && isMergedBranch(b) && !b.isDefault && ((b.vsDefault?.behind ?? 0) > 0 || b.annotations.github?.pr?.state === "merged");
     const checks = checksStateOf(b);
     const name = branchDisplayName(b, b.presence === "remote" ? b.remotes[0]!.fullName : b.name);
-    const rowTitle =
-      (role ? ROLE_META[role].title + ". " : "") +
-      (color ? "Scroll to the tip of " + b.name : "Tip of " + b.name + " is older than the loaded commits") +
-      (b.owner ? "\n" + ownerSummary(b.owner, Date.now()) : "");
+    const tip = commitByHash.get(b.tipHash) ?? null;
+    const card = branchRowCard(b, { role, tip, isHead, merged, defaultName, inGraph: !!color, dirty }, now);
+    const owner = !role ? (b.owner?.owner ?? null) : null;
     return (
       <button
         type="button"
@@ -111,26 +111,23 @@ export function BranchList({ snapshot, pinned, branches, roleOf, colorOf, onSele
           checks === "failing" ? "has-failing" : (b.annotations.github?.checks?.pending ?? 0) > 0 && "has-running",
         )}
         onClick={() => onSelect(b)}
-        title={name.isPrTitle ? undefined : rowTitle}
+        aria-label={name.text + (name.isPrTitle ? " (branch " + name.refName + ")" : "") + (owner ? ", owner " + owner.name : "")}
       >
-        <span className="branch-name" style={{ "--lane": color ?? "var(--muted-foreground)" } as CSSProperties}>
-          <span className="lane-dot" />
-          {isHead ? <span className="ref-head">HEAD</span> : null}
-          <BranchName name={name} className="branch-name-text" details={rowTitle} />
-          <Presence branch={b} />
-          {b.owner && !role ? (
-            <span className="branch-owner">
-              <OwnerAvatar person={b.owner.owner} />
-              {shortName(b.owner.owner)}
-            </span>
-          ) : null}
-          {wtPath ? (
-            <span className="branch-wt" title={"Checked out in " + displayPath(wtPath) + (dirty ? ", " + dirty + " changed files" : ", clean")}>
-              <FolderGit2 className="size-3.5" />
-              {dirty ? <span className="dirty">{dirty}</span> : null}
-            </span>
-          ) : null}
-        </span>
+        <BranchHoverCard card={card} now={now}>
+          <span className="branch-name" style={{ "--lane": color ?? "var(--muted-foreground)" } as CSSProperties} title="">
+            <span className="branch-owner-slot">{owner ? <OwnerAvatar person={owner} /> : null}</span>
+            <span className="lane-dot" />
+            {isHead ? <span className="ref-head">HEAD</span> : null}
+            <span className={cn("branch-name-text", name.isPrTitle && "is-pr-title")}>{name.text}</span>
+            <Presence branch={b} />
+            {wtPath ? (
+              <span className="branch-wt">
+                <FolderGit2 className="size-3.5" />
+                {dirty ? <span className="dirty">{dirty}</span> : null}
+              </span>
+            ) : null}
+          </span>
+        </BranchHoverCard>
         <UpstreamCell branch={b} />
         <DefaultCell branch={b} defaultName={defaultName} />
         <BranchAnnotationsSlot branch={b} placement="row" />

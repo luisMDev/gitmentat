@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { branchCard, ownedBranch } from "../src/web/branchCard.ts";
+import { branchCard, branchRowCard, ownedBranch } from "../src/web/branchCard.ts";
 import type { CommitLabel } from "../src/web/model.ts";
 import type { RefRole } from "../src/web/roles.ts";
 import type { Branch, BranchOwnership, Commit, RemoteBranchRef } from "../src/shared/types.ts";
@@ -100,5 +100,29 @@ describe("branchCard", () => {
 
   test("tags and detached HEADs have no card", () => {
     expect(branchCard({ kind: "tag", name: "v1", role: null }, commit, NOW)).toBeNull();
+  });
+});
+
+describe("branchRowCard", () => {
+  test("a branch list row card has the owner, tip commit, worktree and scroll hint", () => {
+    const b = branch({ local: { name: "feat/x", hash: "a".repeat(40), ahead: 1, behind: 2, upstream: "origin/feat/x", upstreamGone: false, worktreePath: "/tmp/wt" } } as unknown as Partial<Branch>);
+    const card = branchRowCard(b, { role: null, tip: commit, isHead: false, merged: false, defaultName: "main", inGraph: true, dirty: 3 }, NOW);
+    expect(card.refName).toBe("feat/x");
+    expect(card.ownership?.owner.name).toBe("Ana Ruiz");
+    expect(card.commit?.subject).toBe("Add the export button");
+    expect(card.facts).toContain("1 ahead, 2 behind origin/feat/x");
+    expect(card.facts).toContain("2 commits not in main, 0 behind it");
+    expect(card.facts.some((f) => f.endsWith("(3 changed files)"))).toBe(true);
+    expect(card.facts).toContain("Click to scroll to its tip");
+  });
+
+  test("key branches have no owner; remote-only rows use the remote ref", () => {
+    const remote = { remote: "origin", fullName: "origin/feat/x" } as RemoteBranchRef;
+    const b = branch({ local: null, presence: "remote", remotes: [remote] });
+    const card = branchRowCard(b, { role: "main", tip: null, isHead: false, merged: false, defaultName: "main", inGraph: false }, NOW);
+    expect(card.refName).toBe("origin/feat/x");
+    expect(card.ownership).toBeNull();
+    expect(card.facts).toContain("Remote only");
+    expect(card.facts).toContain("Tip is older than the loaded commits");
   });
 });

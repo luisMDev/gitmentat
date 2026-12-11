@@ -6,7 +6,7 @@ import { agentsOf, agentLine } from "./agentModel.ts";
 import { ago, displayPath, fullDate, shortHash } from "./format.ts";
 import { checksTitle, PR_STATE_LABEL } from "./githubModel.ts";
 import type { CommitLabel } from "./model.ts";
-import { ROLE_META } from "./roles.ts";
+import { ROLE_META, type RefRole } from "./roles.ts";
 
 export interface BranchCardModel {
   /** Ref name: the local name, or the remote ref's full name. */
@@ -67,11 +67,15 @@ export function branchCard(label: CommitLabel, commit: Commit | null, nowMs: num
     if (label.worktree) facts.push("Checked out in " + displayPath(label.worktree.path));
     if (isMergedLabel(label)) facts.push("Merged into the default branch");
   }
+  return cardFor(b, refName, label.role ? ROLE_META[label.role].title : null, facts, ownedBranch(label) ? (b.owner ?? null) : null, commit, nowMs);
+}
+
+function cardFor(b: Branch, refName: string, roleTitle: string | null, facts: string[], ownership: BranchOwnership | null, commit: Commit | null, nowMs: number): BranchCardModel {
   const g = b.annotations.github;
   const pr = g?.pr ?? null;
   return {
     refName,
-    roleTitle: label.role ? ROLE_META[label.role].title : null,
+    roleTitle,
     pr: pr
       ? {
           number: pr.number,
@@ -83,11 +87,38 @@ export function branchCard(label: CommitLabel, commit: Commit | null, nowMs: num
         }
       : null,
     facts,
-    ownership: ownedBranch(label) ? (b.owner ?? null) : null,
+    ownership,
     commit: commit
       ? { subject: commit.subject, author: commit.author, when: ago(commit.authorTime * 1000, nowMs), date: fullDate(commit.authorTime), hash: shortHash(commit.hash) }
       : null,
     checks: g?.checks ? checksTitle(g) : null,
     agents: agentsOf(b).map(agentLine),
   };
+}
+
+/**
+ * Card content for a row of the side branch list. `tip` is the branch's tip
+ * commit when it is loaded; `defaultName` the default branch's name.
+ */
+export function branchRowCard(
+  b: Branch,
+  opts: { role: RefRole | null; tip: Commit | null; isHead: boolean; merged: boolean; defaultName: string | null; inGraph: boolean; dirty?: number | null },
+  nowMs: number,
+): BranchCardModel {
+  const refName = b.presence === "remote" ? b.remotes[0]!.fullName : b.name;
+  const facts: string[] = [];
+  if (opts.isHead) facts.push("Checked out (HEAD)");
+  if (b.presence === "local") facts.push("Local only");
+  else if (b.presence === "remote") facts.push("Remote only");
+  const l = b.local;
+  if (l?.upstreamGone) facts.push("Upstream " + l.upstream + " was deleted");
+  else if (l?.upstream && (l.ahead || l.behind)) facts.push((l.ahead ?? 0) + " ahead, " + (l.behind ?? 0) + " behind " + l.upstream);
+  else if (l?.upstream) facts.push("In sync with " + l.upstream);
+  if (b.vsDefault && opts.defaultName && (b.vsDefault.ahead || b.vsDefault.behind))
+    facts.push(b.vsDefault.ahead + " commits not in " + opts.defaultName + ", " + b.vsDefault.behind + " behind it");
+  if (l?.worktreePath)
+    facts.push("Checked out in " + displayPath(l.worktreePath) + (opts.dirty ? " (" + opts.dirty + " changed files)" : opts.dirty === 0 ? " (clean)" : ""));
+  if (opts.merged) facts.push("Merged into the default branch");
+  facts.push(opts.inGraph ? "Click to scroll to its tip" : "Tip is older than the loaded commits");
+  return cardFor(b, refName, opts.role ? ROLE_META[opts.role].title : null, facts, opts.role ? null : (b.owner ?? null), opts.tip, nowMs);
 }
