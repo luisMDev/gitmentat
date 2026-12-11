@@ -81,14 +81,14 @@
   outline-offset: 1px;
 }
 .pill-wait {
-  background: var(--agent-wait);
-  border-color: transparent;
-  color: var(--agent-wait-ink);
+  background: color-mix(in oklch, var(--agent-wait) var(--fill-tint), transparent);
+  border-color: color-mix(in oklch, var(--agent-wait) 35%, transparent);
+  color: color-mix(in oklch, var(--agent-wait-ink) var(--fill-ink-mix), var(--agent-wait));
   font-weight: 600;
 }
 .pill-wait:hover {
-  background: color-mix(in oklch, var(--agent-wait), var(--foreground) 10%);
-  color: var(--agent-wait-ink);
+  background: color-mix(in oklch, var(--agent-wait) calc(var(--fill-tint) + 8%), transparent);
+  color: color-mix(in oklch, var(--agent-wait-ink) var(--fill-ink-mix), var(--agent-wait));
 }
 .pill-bang {
   display: inline-grid;
@@ -96,8 +96,8 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: var(--agent-wait-ink);
-  color: var(--agent-wait);
+  background: color-mix(in oklch, var(--agent-wait-ink) var(--fill-ink-mix), var(--agent-wait));
+  color: color-mix(in oklch, var(--agent-wait) var(--fill-ink-mix), var(--background));
   font-size: 10px;
   font-weight: 800;
 }
@@ -1061,8 +1061,8 @@
   animation: ag-breathe 1.8s ease-in-out infinite;
 }
 .ag-token.is-waiting {
-  color: var(--agent-wait-ink);
-  background: var(--agent-wait);
+  color: color-mix(in oklch, var(--agent-wait-ink) var(--fill-ink-mix), var(--agent-wait));
+  background: color-mix(in oklch, var(--agent-wait) var(--fill-tint), transparent);
   box-shadow: 0 0 0 2px color-mix(in oklch, var(--agent-wait) 30%, transparent);
   padding-right: 3px;
 }
@@ -1235,8 +1235,8 @@
   height: 16px;
   padding: 0 5px 0 4px;
   border-radius: 5px;
-  background: var(--role);
-  color: var(--role-ink);
+  background: color-mix(in oklch, var(--role) var(--fill-tint), transparent);
+  color: color-mix(in oklch, var(--role-ink) var(--fill-ink-mix), var(--role));
   font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -1569,4 +1569,178 @@
 .commit-kind.is-bad {
   color: var(--danger);
   opacity: 1;
+}
+
+/* Branch owners: who is advancing each branch ------------------------------------ */
+
+.owner-avatar {
+  --hue: 250;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  color: oklch(0.32 0.09 var(--hue));
+  background: linear-gradient(160deg, oklch(0.93 0.06 var(--hue)), oklch(0.84 0.1 var(--hue)));
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.7),
+    0 0 0 1px oklch(0.6 0.08 var(--hue) / 0.35);
+}
+.dark .owner-avatar {
+  color: oklch(0.94 0.04 var(--hue));
+  background: linear-gradient(160deg, oklch(0.5 0.1 var(--hue)), oklch(0.38 0.09 var(--hue)));
+  box-shadow:
+    inset 0 1px 0 oklch(1 0 0 / 0.18),
+    0 0 0 1px oklch(0.7 0.08 var(--hue) / 0.35);
+}
+.owner-avatar.is-mini {
+  width: 13px;
+  height: 13px;
+  font-size: 0;
+  margin-left: -5px;
+  box-shadow: 0 0 0 1.5px var(--graph-bg);
+}
+.owner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  height: 20px;
+  padding: 0 7px 0 2px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  color: var(--foreground);
+  background: var(--glass-subtle);
+  box-shadow:
+    var(--glass-highlight),
+    inset 0 0 0 1px var(--glass-edge);
+  cursor: default;
+}
+.owner-chip:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.owner-name {
+  font-weight: 600;
+  max-width: 12ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.owner-age {
+  color: var(--muted-foreground);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+.owner-others {
+  display: inline-flex;
+  align-items: center;
+  padding-left: 5px;
+}
+.owner-more {
+  margin-left: 2px;
+  color: var(--muted-foreground);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.owner-tip {
+  padding: 8px 10px;
+}
+.owner-tip-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 220px;
+}
+.owner-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.owner-tip-name {
+  font-weight: 600;
+}
+.owner-tip-login {
+  font-weight: 400;
+  opacity: 0.75;
+}
+.owner-tip-meta {
+  margin-left: auto;
+  padding-left: 8px;
+  opacity: 0.7;
+  white-space: nowrap;
+}
+.owner-tip-note {
+  margin-top: 2px;
+  opacity: 0.7;
+  max-width: 280px;
+}
+.branch-owner {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+
+/* A branch tip with the run behind it folded in --------------------------------- */
+
+.commit-row.is-folded {
+  cursor: pointer;
+}
+.commit-row.is-folded:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.graph-cell .fold-node {
+  stroke-width: 2;
+}
+.graph-cell .fold-node.is-unpushed,
+.graph-cell .fold-stack.is-unpushed {
+  fill: var(--graph-bg);
+  stroke-dasharray: 3 2;
+}
+.graph-cell .fold-stack {
+  stroke-width: 2;
+  opacity: 0.55;
+}
+.graph-cell .fold-count {
+  fill: var(--graph-bg);
+  font-size: 9px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+  font-variant-numeric: tabular-nums;
+}
+.graph-cell .fold-count.is-small {
+  font-size: 6.5px;
+}
+.graph-cell .dot-role + .fold-count {
+  fill: oklch(0.99 0 0);
+}
+.ref-fold {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 2px;
+  padding-left: 6px;
+  border-left: 1px solid color-mix(in oklch, var(--lane, var(--border)) 40%, transparent);
+  color: var(--muted-foreground);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.commit-main > .ref-fold {
+  height: 20px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.fold-text {
+  font-size: 11.5px;
 }

@@ -8,6 +8,7 @@ import { useSyncExternalStore } from "react";
 
 const CLASSIC_KEY = "gat.graphClassic";
 const MESSAGES_KEY = "gat.graphMessages";
+const FOLD_KEY = "gat.graphFold";
 /** Layout picker of the grouping prototype; any value it stored now means the grouped graph. */
 const LEGACY_MODE_KEY = "gat.graphMode";
 
@@ -33,17 +34,34 @@ function migrate(): void {
   if (read(LEGACY_MODE_KEY) !== null) write(LEGACY_MODE_KEY, null);
 }
 
+/**
+ * How a branch tip with its run folded in shows the commit count:
+ * - "node": the count inside the tip's node (default);
+ * - "label": a "+N" chip at the end of the branch label;
+ * - "stack": a stacked node (pill) with "N commits" after the labels.
+ */
+export type FoldStyle = "node" | "label" | "stack";
+export const FOLD_STYLES: readonly FoldStyle[] = ["node", "label", "stack"];
+
+function readFold(): FoldStyle {
+  const v = read(FOLD_KEY);
+  return FOLD_STYLES.includes(v as FoldStyle) ? (v as FoldStyle) : "node";
+}
+
 export interface GraphView {
   /** One row per commit (grouping off). Off by default. */
   classic: boolean;
   /** Show commit messages, authors and dates in the grouped graph (hidden by default). */
   messages: boolean;
+  /** How folded tips show their commit count. */
+  fold: FoldStyle;
 }
 
 migrate();
 let state: GraphView = {
   classic: read(CLASSIC_KEY) === "on",
   messages: read(MESSAGES_KEY) === "on",
+  fold: readFold(),
 };
 const listeners = new Set<() => void>();
 
@@ -60,6 +78,11 @@ export function setClassicGraph(on: boolean): void {
 export function setGraphMessages(on: boolean): void {
   write(MESSAGES_KEY, on ? "on" : "off");
   update({ messages: on });
+}
+
+export function setFoldStyle(fold: FoldStyle): void {
+  write(FOLD_KEY, fold === "node" ? null : fold);
+  update({ fold });
 }
 
 export function useGraphView(): GraphView {

@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-/** "system" follows the OS setting; the choice is browser view state (localStorage). */
+/** "system" follows the OS setting; the choice is browser view state (localStorage). Dark by default. */
 export type ThemeChoice = "system" | "light" | "dark";
 
 const KEY = "gat.theme";
@@ -10,9 +10,9 @@ const listeners = new Set<() => void>();
 function readChoice(): ThemeChoice {
   try {
     const v = localStorage.getItem(KEY);
-    return v === "light" || v === "dark" ? v : "system";
+    return v === "light" || v === "dark" || v === "system" ? v : "dark";
   } catch {
-    return "system";
+    return "dark";
   }
 }
 

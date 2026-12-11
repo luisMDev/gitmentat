@@ -14,6 +14,11 @@
 // list (other branches interleave). Moving c2..ck up next to c1 keeps the list
 // topologically valid: their only child is the previous run commit and their
 // parents are further down, so children still come before parents.
+//
+// With `foldIntoTips`, a run right below a branch tip is folded into the tip:
+// tip and run are one linear chain too (the run's newest commit has the tip
+// as its only child), so they become one node at the tip's place, with the
+// run's oldest parents. The run keeps its id and expands below the tip.
 
 import type { GraphCommit } from "./lanes.ts";
 
@@ -43,11 +48,27 @@ export interface SegmentOptions {
   classOf?: (hash: string) => string | undefined;
   /** Shortest run that is grouped; shorter runs stay as single commits. Default 2. */
   minRun?: number;
+  /**
+   * Fold the run right below a branch tip into the tip: one node at the tip's
+   * place that stands for the tip and the run. Only when the tip is not a
+   * merge, has the run as its only parent, carries a ref (or HEAD / a
+   * worktree) and is in the same class as the run. Default false.
+   */
+  foldIntoTips?: boolean;
 }
+
+/** Reasons that make a commit a branch tip whose run can fold into it. */
+const FOLD_REASONS: readonly BoundaryReason[] = ["ref", "head", "worktree"];
 
 /** One item of the segmented list, in display order. */
 export type CommitSegment =
-  | { kind: "commit"; hash: string; reasons: BoundaryReason[] }
+  | {
+      kind: "commit";
+      hash: string;
+      reasons: BoundaryReason[];
+      /** A run folded into this tip (foldIntoTips): drawn as part of the tip's node until expanded. */
+      folded?: { id: string; hashes: string[] };
+    }
   | {
       kind: "run";
       /** Stable id: the hash of the newest commit of the run. */
@@ -91,13 +112,8 @@ export function segmentCommits(commits: readonly GraphCommit[], opts: SegmentOpt
   const taken = new Set<string>();
   const runOf = new Map<string, string>();
   const segments: CommitSegment[] = [];
-  for (const c of commits) {
-    if (taken.has(c.hash)) continue;
-    const r = reasons.get(c.hash);
-    if (r) {
-      segments.push({ kind: "commit", hash: c.hash, reasons: r });
-      continue;
-    }
+  /** The chain of plain commits starting at `c`, following first parents. */
+  const chainFrom = (c: GraphCommit): string[] => {
     const chain = [c.hash];
     let cur = c;
     for (;;) {
@@ -109,6 +125,42 @@ export function segmentCommits(commits: readonly GraphCommit[], opts: SegmentOpt
       cur = next;
     }
     for (const h of chain) taken.add(h);
+    return chain;
+  };
+  /**
+   * The run a tip can absorb: its only parent starts a plain chain long
+   * enough to be a run. That parent's only child is the tip, so the chain is
+   * reached from nowhere else and taking it here, early, is safe.
+   */
+  const foldable = (c: GraphCommit, r: readonly BoundaryReason[]): GraphCommit | null => {
+    if (!opts.foldIntoTips || c.parents.length !== 1 || !r.some((x) => FOLD_REASONS.includes(x))) return null;
+    const p = byHash.get(c.parents[0]!);
+    if (!p || reasons.has(p.hash) || taken.has(p.hash)) return null;
+    if (opts.classOf && opts.classOf(p.hash) !== opts.classOf(c.hash)) return null;
+    return p;
+  };
+
+  for (const c of commits) {
+    if (taken.has(c.hash)) continue;
+    const r = reasons.get(c.hash);
+    if (r) {
+      const start = foldable(c, r);
+      if (start) {
+        const chain = chainFrom(start);
+        if (chain.length >= minRun) {
+          for (const h of chain) runOf.set(h, start.hash);
+          segments.push({ kind: "commit", hash: c.hash, reasons: r, folded: { id: start.hash, hashes: chain } });
+          continue;
+        }
+        // Too short to group: the chain's commits stay single rows, right below the tip.
+        segments.push({ kind: "commit", hash: c.hash, reasons: r });
+        for (const h of chain) segments.push({ kind: "commit", hash: h, reasons: [] });
+        continue;
+      }
+      segments.push({ kind: "commit", hash: c.hash, reasons: r });
+      continue;
+    }
+    const chain = chainFrom(c);
     if (chain.length < minRun) {
       for (const h of chain) segments.push({ kind: "commit", hash: h, reasons: [] });
       continue;
@@ -126,6 +178,8 @@ export type DisplayItem<C extends GraphCommit> =
       commit: C;
       /** Set when the commit belongs to an expanded run (shown commit by commit). */
       run: { id: string; index: number; size: number } | null;
+      /** A collapsed run folded into this tip: the row stands for the tip and these commits (newest first). */
+      folded?: { id: string; commits: C[] } | null;
     }
   | {
       kind: "run";
@@ -140,7 +194,19 @@ export function displayItems<C extends GraphCommit>(seg: Segmentation, commits: 
   const out: DisplayItem<C>[] = [];
   for (const s of seg.segments) {
     if (s.kind === "commit") {
-      out.push({ kind: "commit", commit: byHash.get(s.hash)!, run: null });
+      const commit = byHash.get(s.hash)!;
+      if (!s.folded) {
+        out.push({ kind: "commit", commit, run: null });
+        continue;
+      }
+      const cs = s.folded.hashes.map((h) => byHash.get(h)!);
+      const id = s.folded.id;
+      if (!expanded(id)) {
+        out.push({ kind: "commit", commit, run: null, folded: { id, commits: cs } });
+        continue;
+      }
+      out.push({ kind: "commit", commit, run: null });
+      cs.forEach((c, index) => out.push({ kind: "commit", commit: c, run: { id, index, size: cs.length } }));
       continue;
     }
     const cs = s.hashes.map((h) => byHash.get(h)!);
@@ -155,7 +221,11 @@ export function displayItems<C extends GraphCommit>(seg: Segmentation, commits: 
 
 /** The node the lane layout sees for a display row: a run is one node with its oldest commit's parents. */
 export function graphNode(item: DisplayItem<GraphCommit>): GraphCommit {
-  if (item.kind === "commit") return item.commit;
+  if (item.kind === "commit") {
+    const f = item.folded;
+    // A tip with a folded run is one node: the tip's hash, the run's oldest parents.
+    return f ? { hash: item.commit.hash, parents: f.commits[f.commits.length - 1]!.parents } : item.commit;
+  }
   return { hash: item.commits[0]!.hash, parents: item.commits[item.commits.length - 1]!.parents };
 }
 
@@ -163,8 +233,10 @@ export function graphNode(item: DisplayItem<GraphCommit>): GraphCommit {
 export function rowOfCommit(items: readonly DisplayItem<GraphCommit>[]): Map<string, number> {
   const map = new Map<string, number>();
   items.forEach((it, i) => {
-    if (it.kind === "commit") map.set(it.commit.hash, i);
-    else for (const c of it.commits) map.set(c.hash, i);
+    if (it.kind === "commit") {
+      map.set(it.commit.hash, i);
+      for (const c of it.folded?.commits ?? []) map.set(c.hash, i);
+    } else for (const c of it.commits) map.set(c.hash, i);
   });
   return map;
 }

@@ -130,6 +130,17 @@ Click a segment (or Enter / Space on it) to expand it; the "−N" chip on its
 first commit collapses it, and "Expand all" / "Collapse all" toggle every
 segment. Rows above a segment do not move.
 
+A segment right below a branch tip (local or remote) is folded into the tip:
+tip and segment are one node at the tip's place, so a branch reads as one
+station with its commit count instead of a tip followed by a separate bubble.
+Settings > Commit graph > "Commits behind a branch tip" picks how the count
+shows: "In node" (the number inside the tip's node, default), "On label" ("+N"
+at the end of the branch label) or "Stacked" (a stacked node and "N commits"
+after the labels). Click the row (or Enter / Space) to expand it below the
+tip. Folding only joins a tip that is not a merge, whose only parent starts the
+segment, and that is in the same local / remote class as the segment; merges,
+fork points, failing CI and local / remote boundaries still split it.
+
 Settings > Commit graph > "Every commit" switches back to the classic graph:
 one row per commit, with messages (stored in localStorage, off by default).
 
@@ -140,6 +151,27 @@ the commit of failing checks. A segment is a chain of the other commits, each
 the only parent of the previous one, and never mixes local-only, remote-only
 and pushed commits. A collapsed segment is one node with its oldest commit's
 parents, so the lanes stay continuous and keep their colors.
+
+### Branch owners
+
+Every branch that is not a key branch shows who is advancing it next to its
+label: an initials avatar, the owner's first name, how long ago they last
+committed ("2h") and small avatars for the other contributors. The tooltip
+lists everyone with their commit counts; the branch list row shows the owner
+too.
+
+The server derives it (`src/server/git/owners.ts`) from the branch's unique
+commits: `git log --no-merges <tip> ^<default> ^<integration branches>` (develop,
+staging, prod..., so a feature cut from develop does not own develop's work),
+at most 200 commits. Authors are grouped by email and weighted towards the
+newest commits (the weight halves every 4 commits), so the owner is who is
+pushing the branch now, not who wrote most of it long ago. A branch with no
+unique commits falls back to its tip commit's author, or to its PR author when
+GitHub knows one (bots only as a last resort); otherwise the PR author's login
+is attached to the matching contributor (same name, a GitHub noreply address
+or an email whose local part is the login). One `git log` per branch, cached
+by (tip, default tip, integration tips), so a refresh only re-reads branches
+that moved.
 
 ### Lane colors and segment names
 
@@ -313,8 +345,16 @@ files or CLI are missing:
   `--agent-work`, `--agent-wait`, `--lane-0..7`). `src/web/styles.css` holds
   the app's own components (graph rows, ref labels, agent tokens, checks) on
   top of those tokens, in Tailwind's `components` layer.
-- **Theme**: light, dark or system, chosen in the settings popover (top bar)
-  and kept in localStorage (`gat.theme`); `.dark` on `<html>` switches it.
+- **Theme**: dark (default), light or system, chosen in the settings popover
+  (top bar) and kept in localStorage (`gat.theme`); `.dark` on `<html>`
+  switches it. The dark theme is near-black and neutral (X / Linear /
+  Graphite style): glass is a 2-4% white layer with a hairline border, text is
+  white and muted grey, and color only carries meaning (lanes, CI, key-branch
+  roles, agents, owner avatars). Accent fills such as role badges and the
+  "waiting" pill are solid in light mode and tinted in dark mode, driven by the
+  `--fill-tint` / `--fill-ink-mix` tokens.
+- **Branches panel**: collapsed by default so the graph gets the room; the
+  last open / closed choice is kept in localStorage (`gat.branchesOpen`).
 - **Glass and performance**: `glass` is a translucent surface without blur
   (panes); `glass-float` adds `backdrop-filter` and is only used on layers
   that float over content (top bar, detail panel, popovers, menus). Rows of

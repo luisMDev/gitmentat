@@ -3,7 +3,7 @@ import { GitBranch, Monitor, Moon, Plus, Settings2, Sun } from "lucide-react";
 import type { RepoEntry, RepoSyncState, Settings } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { useTheme, type ThemeChoice } from "../theme.ts";
-import { setClassicGraph, setGraphMessages, useGraphView } from "../graphMode.ts";
+import { setClassicGraph, setFoldStyle, setGraphMessages, useGraphView, type FoldStyle } from "../graphMode.ts";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./ui/button.tsx";
 import { Input } from "./ui/input.tsx";
@@ -176,6 +176,29 @@ function SettingsPopover({ settings }: { settings: Settings | null }) {
                 With messages
               </ToggleGroupItem>
             </ToggleGroup>
+          )}
+          {view.classic ? null : (
+            <>
+              <span className="mt-1 text-xs text-muted-foreground">Commits behind a branch tip</span>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                value={view.fold}
+                onValueChange={(v) => v && setFoldStyle(v as FoldStyle)}
+                className="w-full"
+                aria-label="Commits behind a branch tip"
+              >
+                <ToggleGroupItem value="node" className="flex-1" title="Count inside the tip's node">
+                  In node
+                </ToggleGroupItem>
+                <ToggleGroupItem value="label" className="flex-1" title="+N at the end of the branch label">
+                  On label
+                </ToggleGroupItem>
+                <ToggleGroupItem value="stack" className="flex-1" title="Stacked node, count after the labels">
+                  Stacked
+                </ToggleGroupItem>
+              </ToggleGroup>
+            </>
           )}
         </div>
         <div className="flex flex-col gap-1.5">

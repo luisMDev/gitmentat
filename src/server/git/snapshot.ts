@@ -1,5 +1,6 @@
 import type { RepoEntry, RepoSnapshot, Worktree } from "../../shared/types.ts";
 import { git, gitOrNull } from "./exec.ts";
+import { OwnerCache } from "./owners.ts";
 import {
   FIELD,
   LOG_FORMAT,
@@ -57,8 +58,11 @@ function detectDefaultBranch(
   return null;
 }
 
-/** Builds a full snapshot of the repository. Only reads; never takes optional locks. */
-export async function buildSnapshot(repo: RepoEntry, commitLimit: number): Promise<RepoSnapshot> {
+/**
+ * Builds a full snapshot of the repository. Only reads; never takes optional locks.
+ * Pass the repo's long-lived OwnerCache so branch owners are only re-read for branches that moved.
+ */
+export async function buildSnapshot(repo: RepoEntry, commitLimit: number, owners: OwnerCache = new OwnerCache()): Promise<RepoSnapshot> {
   const cwd = repo.path;
   const [remotes, headHash, headSym, originHead, wtOut] = await Promise.all([
     listRemotes(cwd),
@@ -111,7 +115,13 @@ export async function buildSnapshot(repo: RepoEntry, commitLimit: number): Promi
   const truncated = allCommits.length > commitLimit;
   const commits = truncated ? allCommits.slice(0, commitLimit) : allCommits;
   const worktrees: Worktree[] = wtBase.map((w, i) => ({ ...w, dirtyCount: dirty[i] ?? null }));
-  const branches = groupBranches(classified, defaultBranch, parseAheadBehind(abOut ?? ""));
+  const defaultTip = defaultBranch ? (rawRefs.find((r) => r.refname === defaultBranch.ref)?.hash ?? null) : null;
+  const branches = await owners.fill(
+    cwd,
+    groupBranches(classified, defaultBranch, parseAheadBehind(abOut ?? "")),
+    defaultBranch?.ref ?? null,
+    defaultTip,
+  );
   const origin = remotes.find((r) => r.name === "origin") ?? remotes[0];
 
   return {

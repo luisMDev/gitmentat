@@ -1,7 +1,8 @@
 // Builds a throwaway git repository for screenshots of the commit graph:
 // long linear runs on several branches, merges, forks, version tags, a branch
-// ahead of its remote, one behind it, a local-only branch, a remote-only
-// branch, a linked worktree and a detached worktree.
+// ahead of its remote, one behind it, a local-only branch, remote-only
+// branches, a linked worktree and a detached worktree. Branches have
+// different authors (and some several), so the graph shows who owns each.
 //
 //   bun scripts/demo/make-demo-repo.ts <dir>
 //
@@ -27,6 +28,8 @@ const AUTHORS = [
   ["Bo Chen", "bo@example.com"],
   ["Carla Diaz", "carla@example.com"],
   ["Dev Bot", "bot@example.com"],
+  ["Eli Park", "eli@example.com"],
+  ["Fatima Noor", "fatima@example.com"],
 ] as const;
 
 function git(cwd: string, args: string[], env: Record<string, string> = {}): string {
@@ -114,11 +117,16 @@ series(repo, "dev: settings v2", 8, 21, 6, [2, 1]);
 
 // fix/crash: pushed, then the local branch is reset 2 back (behind its remote).
 create("fix/crash", "main");
-series(repo, "fix: crash on empty config", 6, 20, 8, [1]);
+series(repo, "fix: crash on empty config", 6, 20, 8, [1, 4, 4]);
 
-// A remote-only branch: pushed, then deleted locally.
+// Remote-only branches: pushed, then deleted locally.
 create("feat/remote-thing", "develop");
-series(repo, "remote: experiment", 5, 18, 12, [3]);
+series(repo, "remote: experiment", 5, 18, 12, [5]);
+// fatima/user-guide: a teammate's branch seen only on the remote, worked on
+// today; Eli helped at the start.
+create("fatima/user-guide", "main");
+series(repo, "guide: draft section", 2, 3, 2.5, [4]);
+series(repo, "guide: space walkthrough", 6, 1.5, 0.08, [5]);
 
 // feat/search continues; its last 3 commits are not pushed (ahead 3).
 sw("feat/search");
@@ -130,11 +138,11 @@ series(repo, "agent: refactor graph", 9, 5, 0.3, [3]);
 
 // feat/local-only: never pushed.
 create("feat/local-only", "develop");
-series(repo, "local: spike", 7, 6, 0.5, [0]);
+series(repo, "local: spike", 7, 6, 0.5, [0, 0, 1]);
 
 // Push everything except the local-only branch, with upstreams.
 sw("develop");
-for (const b of ["main", "develop", "feat/login", "feat/search", "release/1.2", "fix/crash", "feat/remote-thing", "feat/agent-work"]) {
+for (const b of ["main", "develop", "feat/login", "feat/search", "release/1.2", "fix/crash", "feat/remote-thing", "fatima/user-guide", "feat/agent-work"]) {
   git(repo, ["push", "-q", "-u", "origin", b]);
 }
 git(repo, ["push", "-q", "origin", "--tags"]);
@@ -147,6 +155,7 @@ series(repo, "search: unpushed tweak", 3, 3, 1, [2]);
 sw("develop");
 git(repo, ["branch", "-f", "fix/crash", "fix/crash~2"]);
 git(repo, ["branch", "-D", "-q", "feat/remote-thing"]);
+git(repo, ["branch", "-D", "-q", "fatima/user-guide"]);
 git(repo, ["fetch", "-q", "origin"]);
 
 // Worktrees: one on feat/agent-work, one detached on develop~3.

@@ -1,4 +1,5 @@
 import type { RepoId, RepoSnapshot, ServerMessage } from "../shared/types.ts";
+import { withPrAuthor } from "./git/owners.ts";
 
 /**
  * Seam for the per-branch layers (phase 2: GitHub, phase 3: agents).
@@ -62,5 +63,10 @@ export function applyAnnotations(snapshot: RepoSnapshot): RepoSnapshot {
     branches: snapshot.branches.map((b) => ({ ...b, annotations: { ...b.annotations } })),
   };
   each((a) => a.annotate(copy));
+  // Branch owners come from git; the PR author (now known) refines them.
+  for (const b of copy.branches) {
+    const author = b.annotations.github?.pr?.author;
+    if (author && !b.isDefault) b.owner = withPrAuthor(b.owner ?? null, author);
+  }
   return copy;
 }

@@ -36,7 +36,8 @@ function pr(number: number, state: PrState, b: Branch, c: ChecksSummary | null):
     baseRef: "develop",
     isCrossRepository: false,
     headOwner: "example",
-    author: { login: "ana", isBot: false },
+    // The PR author is the branch's git owner, by the local part of their email.
+    author: { login: b.owner?.owner.authorEmail.split("@")[0] || "ana", isBot: false },
     reviewDecision: state === "open" ? "review_required" : null,
     mergeable: "mergeable",
     mergeStateStatus: "CLEAN",

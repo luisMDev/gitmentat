@@ -33,6 +33,26 @@ import {
 } from "./ui/dropdown-menu.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
 
+/** Browser view state: whether the "Branches" panel is open. Collapsed unless the user opened it. */
+const BRANCHES_OPEN_KEY = "gat.branchesOpen";
+
+function readBranchesOpen(): boolean {
+  try {
+    return localStorage.getItem(BRANCHES_OPEN_KEY) === "on";
+  } catch {
+    return false;
+  }
+}
+
+function writeBranchesOpen(open: boolean): void {
+  try {
+    if (open) localStorage.setItem(BRANCHES_OPEN_KEY, "on");
+    else localStorage.removeItem(BRANCHES_OPEN_KEY);
+  } catch {
+    // Blocked storage: the choice lasts for this session only.
+  }
+}
+
 const LOAD_MORE_STEP = 400;
 const EMPTY_REASONS = new Map<string, BoundaryReason[]>();
 
@@ -132,7 +152,12 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
   const [focus, setFocus] = useState<FocusRequest | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [missingTip, setMissingTip] = useState<string | null>(null);
-  const [branchesOpen, setBranchesOpen] = useState(true);
+  // Collapsed by default; the user's last choice is remembered (all panes share it).
+  const [branchesOpen, setBranchesOpenState] = useState(readBranchesOpen);
+  const setBranchesOpen = useCallback((open: boolean) => {
+    setBranchesOpenState(open);
+    writeBranchesOpen(open);
+  }, []);
   const [hideMerged, setHideMerged] = useState(false);
   const [requestedLimit, setRequestedLimit] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -167,13 +192,14 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
 
   // Branch segments: linear runs grouped into one row each, collapsed until
   // expanded. The classic graph (setting) keeps one row per commit.
-  const { classic, messages } = useGraphView();
+  const { classic, messages, fold } = useGraphView();
   const grouped = !classic;
   const syncClass = useMemo(() => (snapshot ? snapshotSyncClasses(snapshot) : new Map()), [snapshot]);
   const segmentation = useMemo(() => {
     if (!snapshot || !grouped) return null;
     // minRun 1: every plain stretch between boundaries is a segment, even one commit.
-    return segmentCommits(snapshot.commits, { marks: boundaryMarks(snapshot), classOf: (h) => syncClass.get(h), minRun: 1 });
+    // foldIntoTips: a branch tip and the run right below it are one node.
+    return segmentCommits(snapshot.commits, { marks: boundaryMarks(snapshot), classOf: (h) => syncClass.get(h), minRun: 1, foldIntoTips: true });
   }, [snapshot, grouped, syncClass]);
   const [runOverrides, setRunOverrides] = useState<{ all: boolean; byId: ReadonlyMap<string, boolean> }>({ all: false, byId: new Map() });
   const items = useMemo<DisplayItem<Commit>[]>(() => {
@@ -181,11 +207,11 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
     if (!segmentation) return commits.map((commit) => ({ kind: "commit", commit, run: null }));
     return displayItems(segmentation, commits, (id) => runOverrides.byId.get(id) ?? runOverrides.all);
   }, [snapshot?.commits, segmentation, runOverrides]);
-  const runCount = segmentation ? segmentation.segments.filter((s) => s.kind === "run").length : 0;
-  const allExpanded = runCount > 0 && items.every((it) => it.kind === "commit");
+  const runCount = segmentation ? segmentation.segments.filter((s) => s.kind === "run" || (s.kind === "commit" && s.folded)).length : 0;
+  const allExpanded = runCount > 0 && items.every((it) => it.kind === "commit" && !it.folded);
   const toggleRun = useCallback(
     (id: string) => {
-      const shownAsRun = items.some((it) => it.kind === "run" && it.id === id);
+      const shownAsRun = items.some((it) => (it.kind === "run" && it.id === id) || (it.kind === "commit" && it.folded?.id === id));
       const byId = new Map(runOverrides.byId);
       byId.set(id, shownAsRun);
       setRunOverrides({ all: runOverrides.all, byId });
@@ -492,6 +518,7 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
               runCount={runCount}
               reasons={segmentation?.reasons ?? EMPTY_REASONS}
               allExpanded={allExpanded}
+              fold={fold}
               onToggleRun={toggleRun}
               onSetAll={setAllRuns}
               layout={layout}

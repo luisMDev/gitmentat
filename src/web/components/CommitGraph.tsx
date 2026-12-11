@@ -8,7 +8,9 @@ import { mergedBranchName } from "../graph/grouping.ts";
 import type { RefRole } from "../roles.ts";
 import type { ViewportStore } from "../viewport.ts";
 import { fullDate, relativeTime, shortHash } from "../format.ts";
-import { labelText, labelsByCommit } from "../model.ts";
+import { labelText, labelsByCommit, type CommitLabel } from "../model.ts";
+import type { FoldStyle } from "../graphMode.ts";
+import { OwnerChip } from "./OwnerChip.tsx";
 import { GraphCell, LANE_WIDTH, ROW_HEIGHT, graphWidth, type CommitMarker } from "./GraphCell.tsx";
 import { RefLabel } from "./RefLabel.tsx";
 import { Icon } from "./Icon.tsx";
@@ -66,6 +68,8 @@ interface Props {
   onToggleRun: (id: string) => void;
   onSetAll: (expanded: boolean) => void;
   allExpanded: boolean;
+  /** How a tip with a folded run shows its commit count. */
+  fold: FoldStyle;
 }
 
 function plural(n: number, word: string): string {
@@ -107,9 +111,27 @@ function SyncTag({ cls }: { cls: SyncClass | undefined }) {
   return null;
 }
 
+/** The branch a label names, when its owner should show next to it: not key branches, once per branch. */
+function ownedBranch(l: CommitLabel) {
+  if (l.kind === "branch" && !l.role) return l.branch;
+  if (l.kind === "remote" && !l.role && !l.branch.local) return l.branch;
+  return null;
+}
+
+function LabelWithOwner({ label, color, now, extra }: { label: CommitLabel; color: string; now: number; extra: ReactNode }) {
+  const b = ownedBranch(label);
+  const ownership = b?.owner ?? null;
+  return (
+    <>
+      <RefLabel label={label} color={color} now={now} extra={extra} />
+      {ownership ? <OwnerChip ownership={ownership} now={now} /> : null}
+    </>
+  );
+}
+
 export function CommitGraph(props: Props) {
   const { snapshot, items, layout, now, focus, onLoadMore, loadingMore, paint, markers, rail, rowIndex, viewport, onFocus } = props;
-  const { grouped, messages, syncClass, owners, runCount, reasons, onToggleRun, onSetAll, allExpanded } = props;
+  const { grouped, messages, syncClass, owners, runCount, reasons, onToggleRun, onSetAll, allExpanded, fold } = props;
   const labels = useMemo(() => labelsByCommit(snapshot), [snapshot]);
   const columns = Math.min(layout.width, MAX_COLUMNS);
   const gw = graphWidth(columns);
@@ -275,6 +297,23 @@ export function CommitGraph(props: Props) {
     const hidden = commitLabels.slice(max);
     const inRun = item.run;
     const isSel = selected === c.hash;
+    const folded = item.folded ?? null;
+    const foldNode = folded
+      ? { count: folded.commits.length, style: fold, unpushed: syncClass.get(c.hash) === "unpushed" }
+      : null;
+    // The label that carries "+N" in the "label" style: the first branch label.
+    const foldLabel = folded && fold === "label" ? shown.findIndex((l) => l.kind === "branch" || l.kind === "remote") : -1;
+    const onFoldKey = (e: KeyboardEvent) => {
+      if (folded && (e.key === "Enter" || e.key === " ")) {
+        e.preventDefault();
+        toggle(folded.id);
+      }
+    };
+    const foldChip = folded ? (
+      <span className="ref-fold" aria-hidden="true">
+        +{folded.commits.length}
+      </span>
+    ) : null;
     rows.push(
       <div
         key={c.hash}
@@ -287,12 +326,24 @@ export function CommitGraph(props: Props) {
           inRun && inRun.index === 0 && "is-run-start",
           inRun && inRun.index === inRun.size - 1 && "is-run-end",
           isSel && "is-selected",
+          folded && "is-folded",
         )}
         style={style}
-        title={compact ? c.subject + "\n" + c.author + " · " + fullDate(c.authorTime) + " · " + shortHash(c.hash) : undefined}
-        onClick={compact ? () => setSelected(isSel ? null : c.hash) : undefined}
+        title={
+          folded
+            ? c.subject + "\n" + c.author + " · " + fullDate(c.authorTime) + " · " + shortHash(c.hash) + "\n\n+ " + runTitle(folded.commits)
+            : compact
+              ? c.subject + "\n" + c.author + " · " + fullDate(c.authorTime) + " · " + shortHash(c.hash)
+              : undefined
+        }
+        role={folded ? "button" : undefined}
+        tabIndex={folded ? 0 : undefined}
+        aria-expanded={folded ? false : undefined}
+        aria-label={folded ? "Expand " + plural(folded.commits.length, "commit") + " behind " + (commitLabels[0] ? labelText(commitLabels[0]) : shortHash(c.hash)) : undefined}
+        onKeyDown={folded ? onFoldKey : undefined}
+        onClick={folded ? () => toggle(folded.id) : compact ? () => setSelected(isSel ? null : c.hash) : undefined}
       >
-        <GraphCell row={row} columns={columns} isHead={c.hash === headHash} paint={paint} marker={markers.get(c.hash) ?? null} />
+        <GraphCell row={row} columns={columns} isHead={c.hash === headHash} paint={paint} marker={markers.get(c.hash) ?? null} fold={foldNode} />
         <div className="commit-main">
           {inRun && inRun.index === 0 ? (
             <button
@@ -310,8 +361,10 @@ export function CommitGraph(props: Props) {
             </button>
           ) : null}
           {shown.map((l, j) => (
-            <RefLabel key={j} label={l} color={color} />
+            <LabelWithOwner key={j} label={l} color={color} now={now} extra={j === foldLabel ? foldChip : null} />
           ))}
+          {folded && fold === "label" && foldLabel < 0 ? foldChip : null}
+          {folded && fold === "stack" ? <span className="run-text fold-text">{plural(folded.commits.length, "commit")}</span> : null}
           {hidden.length ? (
             <span className="ref ref-more" title={hidden.map(labelText).join("\n")}>
               +{hidden.length}

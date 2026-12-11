@@ -143,6 +143,94 @@ describe("displayItems", () => {
   });
 });
 
+describe("foldIntoTips", () => {
+  /** Like shape(), with a folded run written as "tip+[run]". */
+  function folded(segments: CommitSegment[]): string {
+    return segments
+      .map((s) => (s.kind === "run" ? "[" + s.hashes.join(" ") + "]" : s.hash + (s.folded ? "+[" + s.folded.hashes.join(" ") + "]" : "")))
+      .join(" ");
+  }
+  const ref = (...hashes: string[]) => new Map<string, BoundaryReason[]>(hashes.map((h) => [h, ["ref"]]));
+
+  test("off by default", () => {
+    expect(shape(segmentCommits(chain("a", 6), { marks: ref("a6") }).segments)).toBe("a6 [a5 a4 a3 a2] a1");
+  });
+
+  test("a branch tip absorbs the run right below it", () => {
+    const s = segmentCommits(chain("a", 6), { marks: ref("a6"), foldIntoTips: true });
+    expect(folded(s.segments)).toBe("a6+[a5 a4 a3 a2] a1");
+    // The run keeps its id (its newest commit) so its expanded state survives.
+    expect(s.runOf.get("a3")).toBe("a5");
+  });
+
+  test("a tip without a ref, a merge or a class change does not fold", () => {
+    // Plain tip (no ref): nothing to label, nothing to fold.
+    expect(folded(segmentCommits(chain("a", 4), { foldIntoTips: true }).segments)).toBe("a4 [a3 a2] a1");
+    // Merge tip.
+    const merge = [c("m", "a3", "x"), c("x", "a1"), ...chain("a", 3)];
+    expect(folded(segmentCommits(merge, { marks: ref("m"), foldIntoTips: true }).segments)).toBe("m x [a3 a2] a1");
+    // Local tip a8 over unpushed a7..a6; remote tip a5 over synced a4..a2.
+    const commits = chain("a", 8);
+    const cls = syncClasses(commits, ["a8"], ["a5"]);
+    const s = segmentCommits(commits, { classOf: (h) => cls.get(h), marks: ref("a8", "a5"), foldIntoTips: true });
+    expect(folded(s.segments)).toBe("a8+[a7 a6] a5+[a4 a3 a2] a1");
+    // A tip whose parent is in another class keeps the run separate.
+    const cls2 = new Map(commits.map((x) => [x.hash, x.hash === "a8" ? "unpushed" : "synced"]));
+    const s2 = segmentCommits(commits, { classOf: (h) => cls2.get(h), marks: ref("a8"), foldIntoTips: true });
+    expect(folded(s2.segments)).toBe("a8 [a7 a6 a5 a4 a3 a2] a1");
+  });
+
+  test("fork points, merges and CI failures still split the folded run", () => {
+    const marks = ref("a8");
+    marks.set("a5", ["ci"]);
+    const s = segmentCommits(chain("a", 8), { marks, foldIntoTips: true });
+    expect(folded(s.segments)).toBe("a8+[a7 a6] a5 [a4 a3 a2] a1");
+  });
+
+  test("interleaved branches: the remote tip and its run become one row at the tip", () => {
+    // origin/x: x4 -> x3 -> x2 -> x1 -> b, interleaved with main's y commits.
+    const commits = [c("x4", "x3"), c("y3", "y2"), c("x3", "x2"), c("y2", "y1"), c("x2", "x1"), c("y1", "b"), c("x1", "b"), c("b")];
+    const s = segmentCommits(commits, { marks: ref("x4", "y3"), foldIntoTips: true });
+    expect(folded(s.segments)).toBe("x4+[x3 x2 x1] y3+[y2 y1] b");
+    const items = displayItems(s, commits, () => false);
+    const nodes = items.map(graphNode);
+    expect(nodes).toEqual([
+      { hash: "x4", parents: ["b"] },
+      { hash: "y3", parents: ["b"] },
+      { hash: "b", parents: [] },
+    ]);
+    const g = computeGraph(nodes);
+    expect(g.width).toBe(2);
+    const rows = rowOfCommit(items);
+    expect(rows.get("x2")).toBe(0);
+    expect(rows.get("y1")).toBe(1);
+  });
+
+  test("expanding shows the tip, then the run commit by commit", () => {
+    const commits = chain("a", 5);
+    const s = segmentCommits(commits, { marks: ref("a5"), foldIntoTips: true });
+    const collapsed = displayItems(s, commits, () => false);
+    expect(collapsed).toHaveLength(2);
+    const tip = collapsed[0]!;
+    expect(tip.kind === "commit" && tip.folded?.id).toBe("a4");
+    expect(tip.kind === "commit" && tip.folded?.commits.map((x) => x.hash)).toEqual(["a4", "a3", "a2"]);
+    const expanded = displayItems(s, commits, (id) => id === "a4");
+    expect(expanded.map((i) => (i.kind === "commit" ? i.commit.hash : "run"))).toEqual(["a5", "a4", "a3", "a2", "a1"]);
+    const first = expanded[1]!;
+    expect(first.kind === "commit" && first.run).toEqual({ id: "a4", index: 0, size: 3 });
+    expect(expanded[0]!.kind === "commit" && expanded[0]!.folded).toBeFalsy();
+    // Rows above the tip do not move when it expands.
+    const before = computeGraph(collapsed.map(graphNode));
+    const after = computeGraph(expanded.map(graphNode));
+    expect(after.rows[0]!.col).toBe(before.rows[0]!.col);
+  });
+
+  test("a chain shorter than minRun stays as single rows below the tip", () => {
+    const s = segmentCommits(chain("a", 4), { marks: ref("a4"), foldIntoTips: true, minRun: 3 });
+    expect(folded(s.segments)).toBe("a4 a3 a2 a1");
+  });
+});
+
 describe("mergedBranchName", () => {
   test("reads the branch from git and GitHub merge subjects", () => {
     expect(mergedBranchName("Merge branch 'feat/login' into develop")).toBe("feat/login");

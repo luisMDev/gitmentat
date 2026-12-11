@@ -82,6 +82,42 @@ export interface BranchAnnotations {
   agents?: AgentInfo[];
 }
 
+/** One person who wrote commits on a branch. */
+export interface BranchContributor {
+  /** Git author name of their newest commit on the branch. */
+  name: string;
+  authorEmail: string;
+  /** GitHub login, when the branch's PR author is this person. */
+  login: string | null;
+  /** Commits of theirs among the branch's unique commits (non-merge, capped by the scan). */
+  commits: number;
+  /** Unix seconds of their newest commit on the branch. */
+  lastActivity: number;
+}
+
+/**
+ * Who is advancing a branch. `owner` is the person who wrote most of the
+ * branch's recent unique work (commits not in the default branch, newest
+ * weighted most); `others` are the remaining contributors, most active first.
+ */
+export interface BranchOwnership {
+  owner: BranchContributor;
+  others: BranchContributor[];
+  /**
+   * "commits": derived from the unique commits; "tip": no unique commits, so
+   * the tip commit's author; "pr": no unique commits, so the PR author.
+   */
+  source: "commits" | "tip" | "pr";
+  /** Unique non-merge commits scanned (capped). */
+  uniqueCommits: number;
+  /** The scan hit its cap; older unique commits were not counted. */
+  capped: boolean;
+  /** Unix seconds of the newest commit considered. */
+  lastActivity: number;
+  /** Login of the branch's PR author, when known and not matched to a contributor. */
+  prAuthor: string | null;
+}
+
 /**
  * One logical branch: a local branch together with its remote counterpart(s),
  * or a remote-only branch.
@@ -101,6 +137,8 @@ export interface Branch {
   vsDefault: { ahead: number; behind: number } | null;
   /** True when every commit of the tip is already reachable from the default branch (ahead === 0). */
   mergedIntoDefault: boolean;
+  /** Who is advancing the branch, from its unique commits. Null for the default branch or when unknown. */
+  owner?: BranchOwnership | null;
   annotations: BranchAnnotations;
 }
 

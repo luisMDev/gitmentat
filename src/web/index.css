@@ -1,10 +1,11 @@
 /* git-agent-tree design system: Tailwind v4 + shadcn/ui tokens, with a
-   "liquid glass" theme in light and dark.
+   "liquid glass" theme in light and dark (dark by default: near-black,
+   neutral, color only for meaning).
 
    Performance rule for the Tauri webview: backdrop-filter is only used on
    layers that float over other content (top bar, detail panel, popovers,
    menus). Panes, the branch list and the commit graph are translucent
-   without blur: they sit on a smooth gradient, where a blur would look the
+   without blur: they sit on a flat background, where a blur would look the
    same and cost a full-surface filter on every scroll frame. */
 
 @import "tailwindcss";
@@ -16,7 +17,7 @@
 
 /* Light theme (default tokens) ------------------------------------------- */
 :root {
-  --radius: 0.875rem;
+  --radius: 0.625rem;
 
   /* shadcn/ui semantic tokens */
   --background: oklch(0.965 0.008 255);
@@ -39,11 +40,7 @@
   --ring: oklch(0.52 0.17 258 / 0.7);
 
   /* Glass surfaces */
-  --wallpaper:
-    radial-gradient(60rem 40rem at 8% -10%, oklch(0.88 0.07 255 / 0.9), transparent 70%),
-    radial-gradient(50rem 36rem at 105% 15%, oklch(0.9 0.06 200 / 0.8), transparent 70%),
-    radial-gradient(56rem 40rem at 45% 115%, oklch(0.92 0.05 310 / 0.7), transparent 70%),
-    oklch(0.965 0.008 255);
+  --wallpaper: oklch(0.975 0.002 286);
   --glass: oklch(1 0 0 / 0.55);
   --glass-strong: oklch(0.995 0.003 255 / 0.8);
   --glass-subtle: oklch(1 0 0 / 0.35);
@@ -87,6 +84,12 @@
   --role-release: oklch(0.5 0.13 150);
   --role-ink: oklch(0.99 0 0);
 
+  /* Accent fills (role badges, "waiting" pills): solid in light mode. A fill
+     is color-mix(accent var(--fill-tint), transparent) and its text mixes the
+     accent's ink (var(--fill-ink-mix)) with the accent itself. */
+  --fill-tint: 100%;
+  --fill-ink-mix: 100%;
+
   --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
@@ -94,67 +97,74 @@
 }
 
 /* Dark theme ------------------------------------------------------------- */
+/* Near-black and neutral, in the spirit of X, Linear and Graphite: glass is
+   a barely-there white layer with a hairline border, text is crisp white and
+   muted grey, and color is reserved for meaning (lanes, CI, roles, agents,
+   people). Accent tokens are softened so they do not shout on black. */
 .dark {
-  --background: oklch(0.17 0.02 262);
-  --foreground: oklch(0.94 0.01 262);
-  --card: oklch(0.3 0.02 262 / 0.42);
+  --background: oklch(0.145 0.002 286);
+  --foreground: oklch(0.94 0.003 286);
+  --card: oklch(1 0 0 / 0.03);
   --card-foreground: var(--foreground);
-  --popover: oklch(0.24 0.02 262 / 0.82);
+  --popover: oklch(0.185 0.003 286 / 0.92);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.74 0.12 250);
-  --primary-foreground: oklch(0.18 0.03 262);
-  --secondary: oklch(1 0 0 / 0.07);
+  --primary: oklch(0.94 0.003 286);
+  --primary-foreground: oklch(0.16 0.002 286);
+  --secondary: oklch(1 0 0 / 0.05);
   --secondary-foreground: var(--foreground);
-  --muted: oklch(1 0 0 / 0.05);
-  --muted-foreground: oklch(0.72 0.02 262);
-  --accent: oklch(1 0 0 / 0.08);
+  --muted: oklch(1 0 0 / 0.04);
+  --muted-foreground: oklch(0.64 0.006 286);
+  --accent: oklch(1 0 0 / 0.06);
   --accent-foreground: var(--foreground);
-  --destructive: oklch(0.7 0.17 25);
-  --border: oklch(1 0 0 / 0.09);
-  --input: oklch(1 0 0 / 0.12);
-  --ring: oklch(0.74 0.12 250 / 0.7);
+  --destructive: oklch(0.68 0.15 25);
+  --border: oklch(1 0 0 / 0.075);
+  --input: oklch(1 0 0 / 0.1);
+  --ring: oklch(1 0 0 / 0.35);
 
-  --wallpaper:
-    radial-gradient(60rem 40rem at 5% -10%, oklch(0.32 0.09 262 / 0.9), transparent 70%),
-    radial-gradient(52rem 38rem at 105% 10%, oklch(0.3 0.07 210 / 0.75), transparent 70%),
-    radial-gradient(56rem 40rem at 45% 115%, oklch(0.28 0.08 305 / 0.7), transparent 70%),
-    oklch(0.17 0.02 262);
-  --glass: oklch(0.3 0.02 262 / 0.42);
-  --glass-strong: oklch(0.23 0.02 262 / 0.84);
-  --glass-subtle: oklch(0.3 0.02 262 / 0.25);
-  --glass-border: oklch(1 0 0 / 0.1);
-  --glass-edge: oklch(0 0 0 / 0.3);
-  --glass-highlight: inset 0 1px 0 oklch(1 0 0 / 0.08);
-  --glass-shadow: 0 1px 2px oklch(0 0 0 / 0.3), 0 16px 40px -12px oklch(0 0 0 / 0.55);
-  --hover: oklch(1 0 0 / 0.045);
-  --selected: oklch(0.74 0.12 250 / 0.16);
+  --wallpaper: oklch(0.145 0.002 286);
+  --glass: oklch(1 0 0 / 0.028);
+  --glass-strong: oklch(0.175 0.003 286 / 0.86);
+  --glass-subtle: oklch(1 0 0 / 0.035);
+  --glass-border: oklch(1 0 0 / 0.07);
+  --glass-edge: oklch(0 0 0 / 0);
+  --glass-highlight: inset 0 1px 0 oklch(1 0 0 / 0.035);
+  --glass-shadow: 0 12px 32px -16px oklch(0 0 0 / 0.7);
+  --glass-blur: 16px;
+  --hover: oklch(1 0 0 / 0.04);
+  --selected: oklch(1 0 0 / 0.075);
 
-  --ok: oklch(0.76 0.14 152);
-  --warn: oklch(0.8 0.13 75);
-  --danger: oklch(0.72 0.17 25);
-  --info: oklch(0.76 0.11 245);
-  --head: oklch(0.83 0.14 85);
-  --head-ink: oklch(0.28 0.05 70);
-  --agent-work: oklch(0.82 0.11 210);
-  --agent-wait: oklch(0.72 0.2 350);
-  --agent-wait-ink: oklch(0.2 0.05 350);
+  --ok: oklch(0.74 0.11 155);
+  --warn: oklch(0.79 0.1 78);
+  --danger: oklch(0.69 0.14 25);
+  --info: oklch(0.74 0.08 250);
+  --head: oklch(0.82 0.1 85);
+  --head-ink: oklch(0.22 0.03 70);
+  --agent-work: oklch(0.78 0.08 210);
+  --agent-wait: oklch(0.72 0.15 350);
+  --agent-wait-ink: oklch(0.2 0.04 350);
 
-  --lane-0: oklch(0.73 0.12 245);
-  --lane-1: oklch(0.78 0.13 70);
-  --lane-2: oklch(0.76 0.13 152);
-  --lane-3: oklch(0.72 0.15 330);
-  --lane-4: oklch(0.7 0.17 25);
-  --lane-5: oklch(0.77 0.11 190);
-  --lane-6: oklch(0.72 0.13 290);
-  --lane-7: oklch(0.8 0.11 100);
-  --graph-bg: oklch(0.21 0.02 262);
+  /* Lanes: one lightness band (~0.72) so every lane reads on black, chroma
+     kept moderate so long lines stay calm. */
+  --lane-0: oklch(0.72 0.11 250);
+  --lane-1: oklch(0.78 0.11 72);
+  --lane-2: oklch(0.75 0.11 155);
+  --lane-3: oklch(0.72 0.12 335);
+  --lane-4: oklch(0.7 0.13 28);
+  --lane-5: oklch(0.76 0.09 192);
+  --lane-6: oklch(0.72 0.11 292);
+  --lane-7: oklch(0.79 0.09 105);
+  --graph-bg: oklch(0.16 0.002 286);
 
-  --role-main: oklch(0.78 0.13 268);
-  --role-development: oklch(0.8 0.11 195);
-  --role-staging: oklch(0.8 0.13 60);
-  --role-production: oklch(0.78 0.15 330);
-  --role-release: oklch(0.8 0.15 150);
-  --role-ink: oklch(0.2 0.03 262);
+  --role-main: oklch(0.76 0.09 268);
+  --role-development: oklch(0.78 0.08 195);
+  --role-staging: oklch(0.78 0.09 62);
+  --role-production: oklch(0.76 0.1 335);
+  --role-release: oklch(0.78 0.1 150);
+  --role-ink: oklch(0.18 0.01 286);
+
+  /* Accent fills: tinted instead of solid on black (see .role-badge, .pill-wait). */
+  --fill-tint: 20%;
+  --fill-ink-mix: 0%;
 
   color-scheme: dark;
 }

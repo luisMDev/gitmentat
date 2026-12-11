@@ -1,6 +1,7 @@
 import type { GraphRow, Segment } from "../graph/lanes.ts";
 import { roleColor, type LanePaint } from "../graph/roleLanes.ts";
 import type { RefRole } from "../roles.ts";
+import type { FoldStyle } from "../graphMode.ts";
 
 export const ROW_HEIGHT = 28;
 export const LANE_WIDTH = 16;
@@ -36,6 +37,18 @@ export interface RunNode {
   unpushed: boolean;
 }
 
+/** A branch tip with the run right below it folded in (one node for both). */
+export interface FoldNode {
+  /** Commits folded behind the tip. */
+  count: number;
+  style: FoldStyle;
+  unpushed: boolean;
+}
+
+function countText(n: number): string {
+  return n > 99 ? "99+" : String(n);
+}
+
 export function GraphCell({
   row,
   columns,
@@ -43,6 +56,7 @@ export function GraphCell({
   paint,
   marker,
   run = null,
+  fold = null,
 }: {
   row: GraphRow;
   columns: number;
@@ -51,6 +65,8 @@ export function GraphCell({
   marker: CommitMarker;
   /** Set when the row is a collapsed run of commits. */
   run?: RunNode | null;
+  /** Set when a run is folded into this tip. */
+  fold?: FoldNode | null;
 }) {
   const height = ROW_HEIGHT;
   const w = graphWidth(columns);
@@ -61,7 +77,47 @@ export function GraphCell({
     <path key={key} d={path(s.from, s.to, y1, y2)} className={paint.role(s.color) ? "is-role" : undefined} style={{ stroke: paint.color(s.color) }} />
   );
   let dot;
-  if (run) {
+  let under = null;
+  if (fold?.style === "stack") {
+    // A pill reaching down from the tip: the commits stacked behind it.
+    under = (
+      <rect
+        className={"fold-stack" + (fold.unpushed ? " is-unpushed" : "")}
+        x={cx - 5}
+        y={mid - 5}
+        width={10}
+        height={height - mid + 3}
+        rx={5}
+        style={fold.unpushed ? { stroke: color } : { fill: color, stroke: color }}
+      />
+    );
+  }
+  if (fold?.style === "node") {
+    const text = countText(fold.count);
+    const small = text.length > 2;
+    const shape =
+      marker?.kind === "role" ? (
+        <rect x={cx - 7.5} y={mid - 7.5} width={15} height={15} rx={4} className="dot-role" style={{ fill: roleColor(marker.role) }} />
+      ) : marker?.kind === "version" ? (
+        <rect x={cx - 7.5} y={mid - 7.5} width={15} height={15} rx={2} className="dot-role" style={{ fill: roleColor("release") }} />
+      ) : (
+        <circle
+          cx={cx}
+          cy={mid}
+          r={7.5}
+          className={"fold-node" + (fold.unpushed ? " is-unpushed" : "")}
+          style={fold.unpushed ? { stroke: color } : { fill: color, stroke: color }}
+        />
+      );
+    dot = (
+      <g>
+        {shape}
+        <text x={cx} y={mid} className={"fold-count" + (small ? " is-small" : "") + (fold.unpushed && !marker ? " is-unpushed" : "")} style={fold.unpushed && !marker ? { fill: color } : undefined}>
+          {text}
+        </text>
+      </g>
+    );
+  } else if (run) {
     dot = (
       <rect
         className={"run-capsule" + (run.unpushed ? " is-unpushed" : "")}
@@ -88,9 +144,10 @@ export function GraphCell({
     <svg className="graph-cell" width={w} height={height} aria-hidden="true">
       {row.top.map((s, i) => line("t" + i, s, 0, mid))}
       {row.bottom.map((s, i) => line("b" + i, s, mid, height))}
+      {under}
       {dot}
       {/* HEAD on a marked commit: keep the marker, ring it in the HEAD color. */}
-      {isHead && marker ? <circle cx={cx} cy={mid} r={8.5} className="dot-head-ring" /> : null}
+      {isHead && (marker || fold?.style === "node") ? <circle cx={cx} cy={mid} r={fold?.style === "node" ? 10.5 : 8.5} className="dot-head-ring" /> : null}
     </svg>
   );
 }

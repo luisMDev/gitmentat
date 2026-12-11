@@ -2,6 +2,7 @@ import { watch, type FSWatcher } from "node:fs";
 import type { RepoEntry, RepoSnapshot, RepoSyncState, Settings } from "../shared/types.ts";
 import { git } from "./git/exec.ts";
 import { gitCommonDir } from "./git/repoRoot.ts";
+import { OwnerCache } from "./git/owners.ts";
 import { buildSnapshot, fingerprint } from "./git/snapshot.ts";
 
 /** Quiet period after the last file event before rebuilding. */
@@ -52,6 +53,7 @@ export class RepoWatcher {
   private lastContent = "";
   private fingerprinting = false;
   private disposed = false;
+  private readonly owners = new OwnerCache();
 
   constructor(
     readonly repo: RepoEntry,
@@ -157,7 +159,7 @@ export class RepoWatcher {
 
   private async buildOnce(): Promise<void> {
     try {
-      const snap = await buildSnapshot(this.repo, this.commitLimit);
+      const snap = await buildSnapshot(this.repo, this.commitLimit, this.owners);
       const content = JSON.stringify({ ...snap, generatedAt: 0 });
       const hadError = this.sync.snapshotError !== null;
       this.sync = { ...this.sync, lastSnapshotAt: snap.generatedAt, snapshotError: null };

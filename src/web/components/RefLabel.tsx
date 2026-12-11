@@ -1,4 +1,5 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import type { BranchOwnership } from "../../shared/types.ts";
 import type { CommitLabel } from "../model.ts";
 import { worktreeName } from "../model.ts";
 import { displayPath } from "../format.ts";
@@ -9,6 +10,7 @@ import { useGithubPane } from "../githubContext.ts";
 import { ROLE_META } from "../roles.ts";
 import { cn } from "../lib/utils.ts";
 import { RoleBadge } from "./RoleBadge.tsx";
+import { ownerSummary } from "../ownerModel.ts";
 
 function SyncCounts({ ahead, behind }: { ahead: number | null; behind: number | null }) {
   if (!ahead && !behind) return null;
@@ -20,7 +22,13 @@ function SyncCounts({ ahead, behind }: { ahead: number | null; behind: number | 
   );
 }
 
-export function RefLabel({ label, color }: { label: CommitLabel; color: string }) {
+/**
+ * One ref pill. `now` adds the branch owner to the title; `extra` is drawn at
+ * the end of the pill (the folded commit count).
+ */
+export function RefLabel({ label, color, now, extra = null }: { label: CommitLabel; color: string; now?: number; extra?: ReactNode }) {
+  const ownerLine = (b: { owner?: BranchOwnership | null }) =>
+    b.owner && now !== undefined ? "\n" + ownerSummary(b.owner, now) : "";
   const style = { "--lane": color } as CSSProperties;
   const { open } = useGithubPane();
 
@@ -58,13 +66,19 @@ export function RefLabel({ label, color }: { label: CommitLabel; color: string }
       <span
         className={cn("ref ref-remote", merged && "is-merged", label.role && "ref-role role-" + label.role)}
         style={style}
-        title={(label.role ? ROLE_META[label.role].title + ": " : "") + label.remote.fullName + (b.local ? " (local " + b.name + " is elsewhere)" : " (remote only)")}
+        title={
+          (label.role ? ROLE_META[label.role].title + ": " : "") +
+          label.remote.fullName +
+          (b.local ? " (local " + b.name + " is elsewhere)" : " (remote only)") +
+          (b.local ? "" : ownerLine(b))
+        }
       >
         {label.role ? <RoleBadge role={label.role} /> : null}
         <Icon name="cloud" size={11} />
         <span className="ref-name">{label.remote.fullName}</span>
         {merged ? <Icon name="check" size={10} title="Merged into the default branch" /> : null}
         {b.local ? null : <BranchAnnotationsSlot branch={b} placement="label" />}
+        {extra}
       </span>
     );
   }
@@ -85,7 +99,7 @@ export function RefLabel({ label, color }: { label: CommitLabel; color: string }
     <span
       className={cn("ref ref-branch", isHead && "is-head", merged && "is-merged", worktree && "in-worktree", role && "ref-role role-" + role)}
       style={style}
-      title={titleParts.join(", ")}
+      title={titleParts.join(", ") + ownerLine(branch)}
     >
       {isHead ? <span className="ref-head">HEAD</span> : null}
       {role ? <RoleBadge role={role} /> : null}
@@ -100,6 +114,7 @@ export function RefLabel({ label, color }: { label: CommitLabel; color: string }
           {syncedRemotes.map((r) => r.remote).join(", ")}
         </span>
       ) : null}
+      {extra}
     </span>
   );
 }
