@@ -593,6 +593,33 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* A pull request title in place of the branch name: one line, cut with an ellipsis. */
+.ref-name.is-pr-title {
+  max-width: 36ch;
+  white-space: nowrap;
+  cursor: default;
+}
+.branch-name-text.is-pr-title {
+  cursor: default;
+}
+.ref-tip {
+  padding: 6px 9px;
+}
+.ref-tip-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 320px;
+}
+.ref-tip-name {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-weight: 600;
+}
+.ref-tip-title,
+.ref-tip-note {
+  opacity: 0.75;
+  white-space: pre-line;
+}
 .ref .icon,
 .ref svg {
   flex: 0 0 auto;
@@ -666,7 +693,7 @@
 }
 .ref:has(.gh),
 .ref:has(.ag) {
-  max-width: 340px;
+  max-width: 440px;
   flex-shrink: 0.5;
 }
 .ref:has(.gh) .ref-name,
@@ -1266,35 +1293,38 @@
 }
 .branch-row.is-role .branch-name-text {
   font-weight: 650;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: color-mix(in oklch, var(--role) 14%, transparent);
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in oklch, var(--role) 65%, transparent),
+    0 0 6px color-mix(in oklch, var(--role) 30%, transparent);
 }
 .branch-row.is-role .lane-dot {
   border-radius: 3px;
 }
 
-/* Graph labels of key refs: role-tinted pill with the role badge on its left
-   edge (like the HEAD segment). */
+/* Graph labels of key refs: a role-tinted pill with a role-colored outline
+   and glow; the color alone marks the role (the role name is in the title). */
 .ref.ref-role {
   background: color-mix(in oklch, var(--role) 16%, transparent);
-  box-shadow: inset 0 0 0 1.5px color-mix(in oklch, var(--role) 70%, transparent);
+  box-shadow:
+    inset 0 0 0 1.5px color-mix(in oklch, var(--role) 70%, transparent),
+    0 0 6px color-mix(in oklch, var(--role) 35%, transparent);
   color: var(--foreground);
   font-weight: 600;
-  padding-left: 2px;
 }
 .ref.ref-role.is-head {
-  box-shadow: inset 0 0 0 1.5px var(--head);
+  box-shadow:
+    inset 0 0 0 1.5px var(--head),
+    0 0 6px color-mix(in oklch, var(--role) 45%, transparent);
   padding-left: 0;
-}
-.ref.ref-role.is-head .role-badge {
-  margin-left: 2px;
 }
 .ref.ref-remote.ref-role {
   background: transparent;
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--role) 55%, transparent);
   color: var(--muted-foreground);
   font-weight: 500;
-}
-.ref.ref-role .role-badge {
-  height: 16px;
 }
 
 /* Key refs strip: always visible under the pane header. */
@@ -1310,7 +1340,7 @@
   gap: 6px;
   height: 26px;
   max-width: 100%;
-  padding: 0 6px 0 4px;
+  padding: 0 6px 0 9px;
   border-radius: 9px;
   background: color-mix(in oklch, var(--role) 9%, var(--glass-subtle));
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--role) 38%, transparent);
@@ -1327,9 +1357,6 @@
 }
 .keyref.is-visible {
   box-shadow: inset 0 0 0 1.5px var(--role);
-}
-.keyref .role-badge {
-  height: 18px;
 }
 .keyref-name {
   min-width: 0;
@@ -1540,13 +1567,6 @@
   color: var(--muted-foreground);
   background: color-mix(in oklab, var(--muted-foreground) 12%, transparent);
 }
-.graph-cell .run-capsule {
-  stroke-width: 2;
-}
-.graph-cell .run-capsule.is-unpushed {
-  fill: var(--graph-bg);
-  stroke-dasharray: 3 2;
-}
 /* Metro map: thicker lines; plain commits are stations ringed in their lane color. */
 .graph-wrap.is-grouped .graph-cell path {
   stroke-width: 3.5;
@@ -1700,6 +1720,9 @@
 }
 .graph-cell .fold-node {
   stroke-width: 2;
+}
+.graph-cell .fold-node.is-merge {
+  fill: var(--graph-bg);
 }
 .graph-cell .fold-node.is-unpushed,
 .graph-cell .fold-stack.is-unpushed {

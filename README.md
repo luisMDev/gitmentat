@@ -106,21 +106,31 @@ and remote forms (`main`, `origin/main`) share the role:
 | production | PROD | `prod`, `production`, `live` |
 | release | REL | `release/*`, `releases/*`, `release-*`, `hotfix/*`, `hotfixes/*`, `hotfix-*`, version-line branches (`1.x`, `v2.3`), and version tags (`v1.2.3`, `1.2`, `v2.0.0-rc.1`, `pkg@1.2.3`) |
 
-Each role has one identity (color token `--role-<role>`, icon and label) used
-in the key refs strip under the pane header, the pinned "Key branches" group
-of the branch list, the graph labels, the graph lanes and commit markers, and
-the detail panel. The strip shows where each key branch and the latest version
+Each role has one color (token `--role-<role>`). Key branch labels in the key
+refs strip under the pane header, the pinned "Key branches" group of the
+branch list and the graph carry no role chip: a role-colored outline and glow
+marks them, and the role name is in their tooltip. The graph lanes, commit
+markers and the detail panel (icon and label chip) use the same color. The strip shows where each key branch and the latest version
 tag are (distance from main, CI state, above / in / below the current view);
 clicking one scrolls the graph to it. A rail on the graph's right edge marks
 their position in the loaded history.
 
+### Pull request titles
+
+A branch with a pull request (draft, open, merged or closed) shows the PR's
+title instead of its name, in the graph labels and the branch list, cut with
+an ellipsis when long; the PR number and status chip stay as they are.
+Hovering or focusing the title shows the branch's ref name (local or remote)
+in a tooltip. Branches without a PR show their name (`branchDisplayName` in
+`src/web/model.ts`).
+
 ## Branch segments (the commit graph)
 
 The graph groups linear runs of commits into branch segments, drawn as a metro
-map: each plain stretch of a branch (even a single commit) is one capsule on
-its lane, and its row names the branch, says how many commits it holds and
-whether they are not pushed ("↑ not pushed", hollow dashed capsule) or only on
-the remote. Commit messages, authors and dates are hidden; they show on hover,
+map: each plain stretch of a branch (even a single commit) is one round node
+on its lane with its commit count inside, and its row names the branch, says
+how many commits it holds and whether they are not pushed ("↑ not pushed",
+hollow dashed node) or only on the remote. Commit messages, authors and dates are hidden; they show on hover,
 on a clicked commit, inside an expanded segment, or always with Settings >
 "With messages". CI and agents stay on the branch's tip label, once per
 branch. A segment whose branch ref is gone but was merged with a standard
@@ -137,9 +147,16 @@ Settings > Commit graph > "Commits behind a branch tip" picks how the count
 shows: "In node" (the number inside the tip's node, default), "On label" ("+N"
 at the end of the branch label) or "Stacked" (a stacked node and "N commits"
 after the labels). Click the row (or Enter / Space) to expand it below the
-tip. Folding only joins a tip that is not a merge, whose only parent starts the
-segment, and that is in the same local / remote class as the segment; merges,
-fork points, failing CI and local / remote boundaries still split it.
+tip. Folding only joins a tip whose only parent starts the segment, and that is
+in the same local / remote class as the segment; merges, fork points, failing
+CI and local / remote boundaries still split it.
+
+A tip that is a sync merge (the branch merging main or another key branch into
+itself, "Merge origin/main into feat/x") folds the same way through its first
+parent: the node stays hollow like a merge dot and keeps its edge to the key
+branch's lane. A merge counts as a sync merge when its other parents are on a
+key branch's first-parent line and its first parent is not. Merges of feature
+branches into main, or of one non-key branch into another, are not folded.
 
 Settings > Commit graph > "Every commit" switches back to the classic graph:
 one row per commit, with messages (stored in localStorage, off by default).

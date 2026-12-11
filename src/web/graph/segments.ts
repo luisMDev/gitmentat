@@ -19,6 +19,12 @@
 // tip and run are one linear chain too (the run's newest commit has the tip
 // as its only child), so they become one node at the tip's place, with the
 // run's oldest parents. The run keeps its id and expands below the tip.
+//
+// A tip that is a *sync merge* (the branch merging the default or another key
+// branch into itself, e.g. "Merge origin/main into feat/x") folds the same
+// way through its first parent: the node keeps the merge's other parents, so
+// the edge to the key branch's lane is still drawn and the node still reads
+// as a merge. Merges of feature branches into main are not folded.
 
 import type { GraphCommit } from "./lanes.ts";
 
@@ -51,10 +57,18 @@ export interface SegmentOptions {
   /**
    * Fold the run right below a branch tip into the tip: one node at the tip's
    * place that stands for the tip and the run. Only when the tip is not a
-   * merge, has the run as its only parent, carries a ref (or HEAD / a
-   * worktree) and is in the same class as the run. Default false.
+   * merge (or is a sync merge, see `onKeyLine`), has the run as its only
+   * (first) parent, carries a ref (or HEAD / a worktree) and is in the same
+   * class as the run. Default false.
    */
   foldIntoTips?: boolean;
+  /**
+   * Whether a commit is on the first-parent line of the default branch or of
+   * another key branch (main, develop, staging, release...). A merge tip whose
+   * other parents are all on such a line is a sync merge and folds through its
+   * first parent like a single-parent tip. Without it merge tips never fold.
+   */
+  onKeyLine?: (hash: string) => boolean;
 }
 
 /** Reasons that make a commit a branch tip whose run can fold into it. */
@@ -127,13 +141,20 @@ export function segmentCommits(commits: readonly GraphCommit[], opts: SegmentOpt
     for (const h of chain) taken.add(h);
     return chain;
   };
+  /** A merge that brings key-branch commits into the branch (all non-first parents on a key line). */
+  const isSyncMerge = (c: GraphCommit): boolean => {
+    const onKeyLine = opts.onKeyLine;
+    return !!onKeyLine && c.parents.length > 1 && c.parents.slice(1).every((p) => onKeyLine(p)) && !onKeyLine(c.parents[0]!);
+  };
   /**
-   * The run a tip can absorb: its only parent starts a plain chain long
-   * enough to be a run. That parent's only child is the tip, so the chain is
-   * reached from nowhere else and taking it here, early, is safe.
+   * The run a tip can absorb: its only (or, for a sync merge, first) parent
+   * starts a plain chain long enough to be a run. That parent's only child is
+   * the tip, so the chain is reached from nowhere else and taking it here,
+   * early, is safe.
    */
   const foldable = (c: GraphCommit, r: readonly BoundaryReason[]): GraphCommit | null => {
-    if (!opts.foldIntoTips || c.parents.length !== 1 || !r.some((x) => FOLD_REASONS.includes(x))) return null;
+    if (!opts.foldIntoTips || !r.some((x) => FOLD_REASONS.includes(x))) return null;
+    if (c.parents.length !== 1 && !isSyncMerge(c)) return null;
     const p = byHash.get(c.parents[0]!);
     if (!p || reasons.has(p.hash) || taken.has(p.hash)) return null;
     if (opts.classOf && opts.classOf(p.hash) !== opts.classOf(c.hash)) return null;
@@ -223,8 +244,12 @@ export function displayItems<C extends GraphCommit>(seg: Segmentation, commits: 
 export function graphNode(item: DisplayItem<GraphCommit>): GraphCommit {
   if (item.kind === "commit") {
     const f = item.folded;
-    // A tip with a folded run is one node: the tip's hash, the run's oldest parents.
-    return f ? { hash: item.commit.hash, parents: f.commits[f.commits.length - 1]!.parents } : item.commit;
+    // A tip with a folded run is one node: the tip's hash, the run's oldest
+    // parents, then the tip's own merge parents (a sync merge keeps its edges).
+    if (!f) return item.commit;
+    const parents = [...f.commits[f.commits.length - 1]!.parents];
+    for (const p of item.commit.parents.slice(1)) if (!parents.includes(p)) parents.push(p);
+    return { hash: item.commit.hash, parents };
   }
   return { hash: item.commits[0]!.hash, parents: item.commits[item.commits.length - 1]!.parents };
 }

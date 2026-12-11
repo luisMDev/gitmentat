@@ -276,7 +276,7 @@ export function CommitGraph(props: Props) {
           onClick={() => toggle(item.id)}
           onKeyDown={onKey}
         >
-          <GraphCell row={row} columns={columns} isHead={false} paint={paint} marker={null} run={{ unpushed: cls === "unpushed" }} />
+          <GraphCell row={row} columns={columns} isHead={false} paint={paint} marker={null} run={{ count: n, unpushed: cls === "unpushed" }} />
           <div className="commit-main">{body}</div>
           {compact ? null : (
             <>

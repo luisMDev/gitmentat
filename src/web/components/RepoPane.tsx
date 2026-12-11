@@ -4,7 +4,7 @@ import type { Branch, Commit, GithubRepoStatus, RepoEntry, RepoSnapshot, RepoSyn
 import { api } from "../api.ts";
 import { computeGraph } from "../graph/lanes.ts";
 import { displayItems, graphNode, rowOfCommit, segmentCommits, type BoundaryReason, type DisplayItem } from "../graph/segments.ts";
-import { boundaryMarks, rowOwners, snapshotSyncClasses } from "../graph/grouping.ts";
+import { boundaryMarks, keyLineCommits, rowOwners, snapshotSyncClasses } from "../graph/grouping.ts";
 import { useGraphView } from "../graphMode.ts";
 import { lanePaint, roleLanes } from "../graph/roleLanes.ts";
 import { keyRefs, pinRoleBranches, roleOfBranch, ROLE_META, ROLE_ORDER, tagRole, type KeyRef, type RefRole } from "../roles.ts";
@@ -198,9 +198,17 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
   const segmentation = useMemo(() => {
     if (!snapshot || !grouped) return null;
     // minRun 1: every plain stretch between boundaries is a segment, even one commit.
-    // foldIntoTips: a branch tip and the run right below it are one node.
-    return segmentCommits(snapshot.commits, { marks: boundaryMarks(snapshot), classOf: (h) => syncClass.get(h), minRun: 1, foldIntoTips: true });
-  }, [snapshot, grouped, syncClass]);
+    // foldIntoTips: a branch tip and the run right below it are one node,
+    // also when the tip is a sync merge of a key branch (onKeyLine).
+    const keyLine = keyLineCommits(snapshot, (b) => roles.has(b.key));
+    return segmentCommits(snapshot.commits, {
+      marks: boundaryMarks(snapshot),
+      classOf: (h) => syncClass.get(h),
+      minRun: 1,
+      foldIntoTips: true,
+      onKeyLine: (h) => keyLine.has(h),
+    });
+  }, [snapshot, grouped, syncClass, roles]);
   const [runOverrides, setRunOverrides] = useState<{ all: boolean; byId: ReadonlyMap<string, boolean> }>({ all: false, byId: new Map() });
   const items = useMemo<DisplayItem<Commit>[]>(() => {
     const commits = snapshot?.commits ?? [];

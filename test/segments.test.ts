@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { computeGraph, type GraphCommit } from "../src/web/graph/lanes.ts";
 import { displayItems, graphNode, rowOfCommit, segmentCommits, syncClasses, type BoundaryReason, type CommitSegment } from "../src/web/graph/segments.ts";
-import { mergedBranchName, rowOwners } from "../src/web/graph/grouping.ts";
+import { keyLineCommits, mergedBranchName, rowOwners } from "../src/web/graph/grouping.ts";
 import type { Branch } from "../src/shared/types.ts";
 
 const c = (hash: string, ...parents: string[]): GraphCommit => ({ hash, parents });
@@ -228,6 +228,71 @@ describe("foldIntoTips", () => {
   test("a chain shorter than minRun stays as single rows below the tip", () => {
     const s = segmentCommits(chain("a", 4), { marks: ref("a4"), foldIntoTips: true, minRun: 3 });
     expect(folded(s.segments)).toBe("a4 a3 a2 a1");
+  });
+
+  describe("sync merges", () => {
+    // main: m3 -> m2 -> m1 -> b. Branch f: f2 -> f1 -> b, then "Merge main into f" (s = f2 + m3).
+    const history = [c("s", "f2", "m3"), c("m3", "m2"), c("f2", "f1"), c("m2", "m1"), c("f1", "b"), c("m1", "b"), c("b")];
+    const mainLine = new Set(["m3", "m2", "m1", "b"]);
+    const onKeyLine = (h: string) => mainLine.has(h);
+
+    test("a branch tip that merges main in folds the branch's own commits", () => {
+      const s = segmentCommits(history, { marks: ref("s", "m3"), foldIntoTips: true, onKeyLine, minRun: 1 });
+      expect(folded(s.segments)).toBe("s+[f2 f1] m3+[m2 m1] b");
+      expect(s.reasons.get("s")).toEqual(["merge", "tip", "ref"]);
+      // The node keeps the merge edge to main's lane, after the run's own parent.
+      const items = displayItems(s, history, () => false);
+      expect(graphNode(items[0]!)).toEqual({ hash: "s", parents: ["b", "m3"] });
+      const g = computeGraph(items.map(graphNode));
+      expect(g.rows[0]!.isMerge).toBe(true);
+      expect(g.rows[0]!.bottom.some((seg) => seg.from !== seg.to)).toBe(true);
+      // Expanding shows the folded commits below the merge, as for any tip.
+      const expanded = displayItems(s, history, (id) => id === "f2");
+      expect(expanded.map((i) => (i.kind === "commit" ? i.commit.hash : "run")).slice(0, 3)).toEqual(["s", "f2", "f1"]);
+      expect(graphNode(expanded[0]!)).toEqual({ hash: "s", parents: ["f2", "m3"] });
+    });
+
+    test("without key-line information merge tips keep today's behaviour", () => {
+      const s = segmentCommits(history, { marks: ref("s", "m3"), foldIntoTips: true, minRun: 1 });
+      expect(folded(s.segments)).toBe("s m3+[m2 m1] [f2 f1] b");
+    });
+
+    test("a feature branch merged into main does not fold main's history", () => {
+      // main's tip M merges feature f (f2 -> f1 -> b) into main (m2 -> m1 -> b).
+      const commits = [c("M", "m2", "f2"), c("f2", "f1"), c("m2", "m1"), c("f1", "b"), c("m1", "b"), c("b")];
+      const snap = {
+        commits,
+        branches: [{ key: "main", local: { hash: "M" }, remotes: [] }, { key: "f", local: { hash: "f2" }, remotes: [] }] as unknown as Branch[],
+      };
+      const keyLine = keyLineCommits(snap, (b) => b.key === "main");
+      expect([...keyLine].sort()).toEqual(["M", "b", "m1", "m2"]);
+      const s = segmentCommits(commits, { marks: ref("M", "f2"), foldIntoTips: true, onKeyLine: (h) => keyLine.has(h), minRun: 1 });
+      expect(folded(s.segments)).toBe("M f2+[f1] [m2 m1] b");
+    });
+
+    test("a merge of another non-key branch into a branch does not fold", () => {
+      // s merges g (not on any key line) into f.
+      const commits = [c("s", "f2", "g1"), c("g1", "b"), c("f2", "f1"), c("f1", "b"), c("b")];
+      const s = segmentCommits(commits, { marks: ref("s"), foldIntoTips: true, onKeyLine: (h) => h === "b", minRun: 1 });
+      expect(folded(s.segments)).toBe("s [g1] [f2 f1] b");
+    });
+
+    test("the folded chain still stops at boundaries", () => {
+      // f: s -> f4 -> f3 (ci) -> f2 -> f1 -> b, with a class change at f2.
+      const commits = [c("s", "f4", "m1"), c("f4", "f3"), c("f3", "f2"), c("f2", "f1"), c("f1", "b"), c("m1", "b"), c("b")];
+      const marks = ref("s", "m1");
+      marks.set("f3", ["ci"]);
+      const onKey = (h: string) => h === "m1" || h === "b";
+      expect(folded(segmentCommits(commits, { marks, foldIntoTips: true, onKeyLine: onKey, minRun: 1 }).segments)).toBe("s+[f4] f3 [f2 f1] m1 b");
+      // minRun: a chain too short stays as single rows below the merge.
+      expect(folded(segmentCommits(commits, { marks, foldIntoTips: true, onKeyLine: onKey, minRun: 2 }).segments)).toBe("s f4 f3 [f2 f1] m1 b");
+      // Another class (unpushed merge over pushed commits) keeps them apart.
+      const cls = (h: string) => (h === "s" ? "unpushed" : "synced");
+      expect(folded(segmentCommits(commits, { marks, classOf: cls, foldIntoTips: true, onKeyLine: onKey, minRun: 1 }).segments)).toBe("s [f4] f3 [f2 f1] m1 b");
+      // A fork point right below the merge: nothing to fold.
+      const forked = [c("s", "f1", "m1"), c("o", "f1"), c("f1", "b"), c("m1", "b"), c("b")];
+      expect(folded(segmentCommits(forked, { marks: ref("s", "o"), foldIntoTips: true, onKeyLine: onKey, minRun: 1 }).segments)).toBe("s o f1 [m1] b");
+    });
   });
 });
 

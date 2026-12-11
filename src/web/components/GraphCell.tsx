@@ -30,10 +30,12 @@ export function graphWidth(columns: number): number {
 export type CommitMarker = { kind: "role"; role: RefRole } | { kind: "version" } | null;
 
 /**
- * A collapsed run of commits (branch segment): a capsule on its lane, hollow
- * and dashed while its commits are not pushed.
+ * A collapsed run of commits (branch segment): a round node on its lane with
+ * the commit count inside (like a folded tip's "In node" style), hollow and
+ * dashed while its commits are not pushed.
  */
 export interface RunNode {
+  count: number;
   unpushed: boolean;
 }
 
@@ -95,6 +97,8 @@ export function GraphCell({
   if (fold?.style === "node") {
     const text = countText(fold.count);
     const small = text.length > 2;
+    // A folded sync merge stays hollow like a merge dot (dashed only when unpushed).
+    const hollow = fold.unpushed || row.isMerge;
     const shape =
       marker?.kind === "role" ? (
         <rect x={cx - 7.5} y={mid - 7.5} width={15} height={15} rx={4} className="dot-role" style={{ fill: roleColor(marker.role) }} />
@@ -105,29 +109,33 @@ export function GraphCell({
           cx={cx}
           cy={mid}
           r={7.5}
-          className={"fold-node" + (fold.unpushed ? " is-unpushed" : "")}
-          style={fold.unpushed ? { stroke: color } : { fill: color, stroke: color }}
+          className={"fold-node" + (fold.unpushed ? " is-unpushed" : "") + (row.isMerge ? " is-merge" : "")}
+          style={hollow ? { stroke: color } : { fill: color, stroke: color }}
         />
       );
     dot = (
       <g>
         {shape}
-        <text x={cx} y={mid} className={"fold-count" + (small ? " is-small" : "") + (fold.unpushed && !marker ? " is-unpushed" : "")} style={fold.unpushed && !marker ? { fill: color } : undefined}>
+        <text x={cx} y={mid} className={"fold-count" + (small ? " is-small" : "") + (hollow && !marker ? " is-unpushed" : "")} style={hollow && !marker ? { fill: color } : undefined}>
           {text}
         </text>
       </g>
     );
   } else if (run) {
+    const text = countText(run.count);
     dot = (
-      <rect
-        className={"run-capsule" + (run.unpushed ? " is-unpushed" : "")}
-        x={cx - 4.5}
-        y={3}
-        width={9}
-        height={height - 6}
-        rx={4.5}
-        style={run.unpushed ? { stroke: color } : { fill: color, stroke: color }}
-      />
+      <g>
+        <circle
+          cx={cx}
+          cy={mid}
+          r={7.5}
+          className={"fold-node run-node" + (run.unpushed ? " is-unpushed" : "")}
+          style={run.unpushed ? { stroke: color } : { fill: color, stroke: color }}
+        />
+        <text x={cx} y={mid} className={"fold-count" + (text.length > 2 ? " is-small" : "") + (run.unpushed ? " is-unpushed" : "")} style={run.unpushed ? { fill: color } : undefined}>
+          {text}
+        </text>
+      </g>
     );
   } else if (marker?.kind === "role") {
     dot = <rect x={cx - 5.5} y={mid - 5.5} width={11} height={11} rx={3} className="dot-role" style={{ fill: roleColor(marker.role) }} />;

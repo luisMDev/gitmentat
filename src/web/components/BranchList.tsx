@@ -6,8 +6,9 @@ import { checksStateOf, isMergedBranch } from "../githubModel.ts";
 import { cn } from "../lib/utils.ts";
 import { BranchAnnotationsSlot } from "./BranchAnnotationsSlot.tsx";
 import { OwnerAvatar } from "./OwnerChip.tsx";
+import { BranchName } from "./RefLabel.tsx";
+import { branchDisplayName } from "../model.ts";
 import { ownerSummary, shortName } from "../ownerModel.ts";
-import { RoleBadge } from "./RoleBadge.tsx";
 import { ROLE_META, type RefRole } from "../roles.ts";
 
 /** Local-only and remote-only branches get an icon; the common case (both) stays quiet. */
@@ -89,6 +90,11 @@ export function BranchList({ snapshot, pinned, branches, roleOf, colorOf, onSele
     // Key branches (except releases) are never dimmed: being level with main is their normal state.
     const merged = (!role || role === "release") && isMergedBranch(b) && !b.isDefault && ((b.vsDefault?.behind ?? 0) > 0 || b.annotations.github?.pr?.state === "merged");
     const checks = checksStateOf(b);
+    const name = branchDisplayName(b, b.presence === "remote" ? b.remotes[0]!.fullName : b.name);
+    const rowTitle =
+      (role ? ROLE_META[role].title + ". " : "") +
+      (color ? "Scroll to the tip of " + b.name : "Tip of " + b.name + " is older than the loaded commits") +
+      (b.owner ? "\n" + ownerSummary(b.owner, Date.now()) : "");
     return (
       <button
         type="button"
@@ -102,17 +108,12 @@ export function BranchList({ snapshot, pinned, branches, roleOf, colorOf, onSele
           checks === "failing" ? "has-failing" : (b.annotations.github?.checks?.pending ?? 0) > 0 && "has-running",
         )}
         onClick={() => onSelect(b)}
-        title={
-          (role ? ROLE_META[role].title + ". " : "") +
-          (color ? "Scroll to the tip of " + b.name : "Tip of " + b.name + " is older than the loaded commits") +
-          (b.owner ? "\n" + ownerSummary(b.owner, Date.now()) : "")
-        }
+        title={name.isPrTitle ? undefined : rowTitle}
       >
         <span className="branch-name" style={{ "--lane": color ?? "var(--muted-foreground)" } as CSSProperties}>
           <span className="lane-dot" />
-          {role ? <RoleBadge role={role} /> : null}
           {isHead ? <span className="ref-head">HEAD</span> : null}
-          <span className="branch-name-text">{b.presence === "remote" ? b.remotes[0]!.fullName : b.name}</span>
+          <BranchName name={name} className="branch-name-text" details={rowTitle} />
           <Presence branch={b} />
           {b.owner && !role ? (
             <span className="branch-owner">
