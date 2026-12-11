@@ -4,6 +4,7 @@ import type { CommitLabel } from "../model.ts";
 import { branchDisplayName, worktreeName } from "../model.ts";
 import { displayPath } from "../format.ts";
 import { BranchAnnotationsSlot } from "./BranchAnnotationsSlot.tsx";
+import { BranchPrNumber } from "./GithubBadge.tsx";
 import { Icon } from "./Icon.tsx";
 import { AgentBadges } from "./AgentBadges.tsx";
 import { agentLine } from "../agentModel.ts";
@@ -25,8 +26,9 @@ function SyncCounts({ ahead, behind }: { ahead: number | null; behind: number | 
 }
 
 /**
- * One ref pill. Branch pills start with their owner's avatar and show the
- * rest on hover in a card (needs `now`); `commit` is the row's commit, the
+ * One ref pill. Branch pills start with their owner's avatar, then the PR
+ * number and name, with the worktree / remote-only icon after the name (same
+ * order as the Branches drawer rows); the rest shows on hover in a card (needs `now`); `commit` is the row's commit, the
  * branch tip, for the card. `extra` is drawn at the end of the pill (the
  * folded commit count).
  */
@@ -94,10 +96,11 @@ export function RefLabel({
           aria-label={name.text + (name.isPrTitle ? " (branch " + name.refName + ")" : "") + (owner ? ", owner " + owner.name : "")}
         >
           {avatar}
-          <Icon name="cloud" size={11} />
+          {b.local ? null : <BranchPrNumber branch={b} />}
           <span className={cn("ref-name", name.isPrTitle && "is-pr-title")}>{name.text}</span>
+          <Icon name="cloud" size={11} />
           {merged ? <Icon name="check" size={10} /> : null}
-          {b.local ? null : <BranchAnnotationsSlot branch={b} placement="label" />}
+          {b.local ? null : <BranchAnnotationsSlot branch={b} placement="label" prFirst />}
           {extra}
         </span>
       </BranchHoverCard>
@@ -118,12 +121,13 @@ export function RefLabel({
         aria-label={name.text + (name.isPrTitle ? " (branch " + name.refName + ")" : "") + (owner ? ", owner " + owner.name : "")}
       >
         {avatar}
+        <BranchPrNumber branch={branch} />
         {isHead ? <span className="ref-head">HEAD</span> : null}
-        {worktree ? <Icon name="worktree" size={11} /> : null}
         <span className={cn("ref-name", name.isPrTitle && "is-pr-title")}>{name.text}</span>
+        {worktree ? <Icon name="worktree" size={11} /> : null}
         <SyncCounts ahead={local.ahead} behind={local.behind} />
         {merged ? <Icon name="check" size={10} /> : null}
-        <BranchAnnotationsSlot branch={branch} placement="label" />
+        <BranchAnnotationsSlot branch={branch} placement="label" prFirst />
         {syncedRemotes.length ? (
           <span className="ref-remote-part">
             <Icon name="cloud" size={11} />

@@ -216,47 +216,85 @@
 
 /* Branch list ------------------------------------------------------------------ */
 
-.branches {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  max-height: 42%;
-  flex: 0 0 auto;
-  margin: 0 8px;
-  border-radius: var(--radius-xl);
-  background: var(--glass-subtle);
-  border: 1px solid var(--border);
+/* Pane header trigger: opens the branches drawer. */
+.branches-trigger {
+  gap: 5px;
 }
-.branches[data-state="closed"] {
-  max-height: none;
+/* Narrow panes keep the icon and the count, so the repo name keeps its room. */
+@container (max-width: 640px) {
+  .branches-trigger-label {
+    display: none;
+  }
 }
-
-.branches-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px 6px 6px;
-  flex-wrap: wrap;
-}
-
-.branches-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 8px 0 4px;
-  border-radius: 8px;
-  font-weight: 600;
-  font-size: 13px;
-}
-.branches-toggle:hover {
+.branches-trigger.is-active {
+  color: var(--foreground);
   background: var(--hover);
 }
 
-.branches-body {
+/* A short note above the graph (e.g. a branch tip older than the loaded commits). */
+.pane-note {
+  margin: 0 16px 4px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+/* Branches drawer (shadcn Sheet, side="right"): portaled to <body>, full height. */
+.sheet-overlay {
+  background: oklch(0 0 0 / 0.4);
+  animation: sheet-fade-in 160ms ease-out;
+}
+.sheet-content[data-side="right"] {
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  border-radius: var(--radius-2xl);
+  animation: sheet-in-right 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.sheet-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  transition: background-color 120ms, color 120ms;
+}
+.sheet-close:hover {
+  color: var(--foreground);
+  background: var(--hover);
+}
+.sheet-close:focus-visible {
+  outline: 2px solid var(--ring);
+}
+@keyframes sheet-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes sheet-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+.branches-sheet {
+  width: min(680px, calc(100vw - 16px));
+}
+.branches-sheet-head {
+  gap: 10px;
+  padding: 16px 52px 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.branches-sheet-body {
+  flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 4px 6px;
+  padding: 6px 8px 12px;
+  container-type: inline-size;
 }
 
 .branches-note {
@@ -315,7 +353,7 @@
 .branch-row {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 72px 84px 64px 128px;
+  grid-template-columns: minmax(0, 1fr) 72px 84px 64px 72px;
   align-items: center;
   column-gap: 10px;
   height: 30px;
@@ -341,8 +379,8 @@
 /* Fixed slot so names line up whether or not a row has an owner avatar. */
 .branch-owner-slot {
   display: inline-flex;
-  flex: 0 0 16px;
-  width: 16px;
+  flex: 0 0 14px;
+  width: 14px;
 }
 .branch-row.is-merged .branch-name-text {
   color: var(--muted-foreground);
@@ -438,7 +476,7 @@
 
 @container (max-width: 640px) {
   .branch-row {
-    grid-template-columns: minmax(0, 1fr) 72px 0 64px 108px;
+    grid-template-columns: minmax(0, 1fr) 72px 0 64px 72px;
   }
   .branch-row > :nth-child(3) {
     visibility: hidden;
@@ -507,9 +545,9 @@
   stroke-width: 2;
   stroke-linecap: round;
 }
+/* Plain commits: small solid dots in the lane color, no ring, sitting on the line. */
 .graph-cell .dot {
-  stroke: var(--graph-bg);
-  stroke-width: 2;
+  stroke: none;
 }
 .graph-cell .dot-merge {
   fill: var(--graph-bg);
@@ -519,10 +557,10 @@
   fill: var(--head);
   stroke-width: 2.5;
 }
-/* Key branch lanes are drawn thicker, so they read as the trunk lines even
-   where their color is close to a regular lane's. */
+/* Key branch lanes keep the same 2px width as every lane; their color (and
+   the role glow on their labels) is what marks them. */
 .graph-cell path.is-role {
-  stroke-width: 3;
+  stroke-width: 2;
 }
 .graph-cell .dot-role {
   stroke: var(--graph-bg);
@@ -774,6 +812,10 @@
   align-items: center;
   font-size: 11.5px;
 }
+/* PR number drawn at the start of the row instead: checks and attention only. */
+.gh-row.no-pr {
+  grid-template-columns: 44px 24px;
+}
 .gh-row.is-empty {
   cursor: default;
 }
@@ -798,7 +840,7 @@
   color: var(--muted-foreground);
 }
 .gh-pr.is-merged {
-  color: var(--lane-6);
+  color: var(--pr-merged);
 }
 .gh-pr.is-closed {
   color: var(--danger);
@@ -987,7 +1029,7 @@
   color: var(--muted-foreground);
 }
 .gh-state.is-merged {
-  color: var(--lane-6);
+  color: var(--pr-merged);
 }
 .gh-state.is-closed {
   color: var(--danger);
@@ -1255,7 +1297,9 @@
   .ag-token.is-working,
   .pill-dot,
   .gh-pulse,
-  .gh-detail {
+  .gh-detail,
+  .sheet-overlay,
+  .sheet-content {
     animation: none;
   }
   .commit-row.is-flash {
@@ -1266,7 +1310,7 @@
 
 /* Thin, quiet scrollbars on the scrolling glass areas. */
 .graph-scroller,
-.branches-body,
+.branches-sheet-body,
 .gh-detail-body {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklch, var(--foreground) 22%, transparent) transparent;
@@ -1375,6 +1419,40 @@
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--role) 55%, transparent);
   color: var(--muted-foreground);
   font-weight: 500;
+}
+
+/* PR number first in branch labels and rows: never shrinks, the title truncates. */
+.ref-pr {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  cursor: pointer;
+}
+.ref-pr:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+
+/* Ordinary branch and PR labels: plain inline text (avatar, name, status
+   icons), no box. Only key refs (above) keep the pill, outline and glow. */
+.ref.ref-branch:not(.ref-role),
+.ref.ref-remote:not(.ref-role) {
+  padding: 0 2px;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+}
+.ref.ref-branch:not(.ref-role) .ref-owner,
+.ref.ref-remote:not(.ref-role) .ref-owner {
+  margin-left: 0;
+}
+/* HEAD on an ordinary branch: its own small chip instead of the pill's cap. */
+.ref.ref-branch.is-head:not(.ref-role) .ref-head {
+  align-self: center;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
 }
 
 /* Key refs strip: always visible under the pane header. */
@@ -1588,7 +1666,10 @@
   color: var(--foreground);
   font-weight: 600;
 }
+/* Lane-colored text, mixed toward the text color so deep hues (indigo,
+   purple) stay legible on the graph background. */
 .run-owner {
+  color: color-mix(in oklch, var(--lane) 70%, var(--foreground));
   font-weight: 600;
   font-size: 12.5px;
   white-space: nowrap;
@@ -1613,21 +1694,19 @@
   color: var(--warn);
   background: color-mix(in oklab, var(--warn) 14%, transparent);
 }
+/* "remote only": plain small muted text with the cloud icon, no box. */
 .run-sync.is-remote {
   color: var(--muted-foreground);
-  background: color-mix(in oklab, var(--muted-foreground) 12%, transparent);
+  background: transparent;
+  box-shadow: none;
+  padding-left: 0;
+  padding-right: 0;
+  font-weight: 500;
 }
-/* Metro map: thicker lines; plain commits are stations ringed in their lane color. */
-.graph-wrap.is-grouped .graph-cell path {
-  stroke-width: 3.5;
-}
+/* Metro map: the same 2px lines and solid commit dots as the plain graph. */
+.graph-wrap.is-grouped .graph-cell path,
 .graph-wrap.is-grouped .graph-cell path.is-role {
-  stroke-width: 4.5;
-}
-.graph-wrap.is-grouped .graph-cell .dot {
-  fill: var(--graph-bg) !important;
-  stroke-width: 2.5;
-  stroke: var(--lane);
+  stroke-width: 2;
 }
 
 .commit-kind {
@@ -1648,25 +1727,31 @@
   display: inline-grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   border-radius: 999px;
-  font-size: 8.5px;
+  font-size: 7.5px;
   font-weight: 700;
   letter-spacing: 0.02em;
   line-height: 1;
+  /* Trim the line box to the cap height so the initials are centred on their
+     caps, then nudge them about 1px down: exact geometric centring still reads
+     as high on a small round badge. 1.5px moved the caps 1px lower at every
+     subpixel position measured. */
+  text-box: trim-both cap alphabetic;
+  padding-top: 1.5px;
   color: oklch(0.32 0.09 var(--hue));
-  background: linear-gradient(160deg, oklch(0.93 0.06 var(--hue)), oklch(0.84 0.1 var(--hue)));
-  box-shadow:
-    inset 0 1px 0 oklch(1 0 0 / 0.7),
-    0 0 0 1px oklch(0.6 0.08 var(--hue) / 0.35);
+  /* Flat fill: no ring, highlight or sheen. */
+  background: oklch(0.88 0.08 var(--hue));
+}
+@supports not (text-box: trim-both cap alphabetic) {
+  .owner-avatar {
+    padding-top: 2.5px;
+  }
 }
 .dark .owner-avatar {
   color: oklch(0.94 0.04 var(--hue));
-  background: linear-gradient(160deg, oklch(0.5 0.1 var(--hue)), oklch(0.38 0.09 var(--hue)));
-  box-shadow:
-    inset 0 1px 0 oklch(1 0 0 / 0.18),
-    0 0 0 1px oklch(0.7 0.08 var(--hue) / 0.35);
+  background: oklch(0.44 0.095 var(--hue));
 }
 /* Owner avatar at the start of a branch pill: just the initials, the name is in the card. */
 .ref .ref-owner {
@@ -1730,6 +1815,8 @@
   stroke-width: 2;
   opacity: 0.55;
 }
+/* Count nodes are rounded squares in the lane color; the number is always in
+   the graph background color (lane color only on a hollow, unpushed node). */
 .graph-cell .fold-count {
   fill: var(--graph-bg);
   font-size: 9px;
@@ -1740,9 +1827,6 @@
 }
 .graph-cell .fold-count.is-small {
   font-size: 6.5px;
-}
-.graph-cell .dot-role + .fold-count {
-  fill: oklch(0.99 0 0);
 }
 .ref-fold {
   display: inline-flex;

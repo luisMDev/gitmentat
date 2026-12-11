@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import type { GraphRow, Segment } from "../graph/lanes.ts";
 import { roleColor, type LanePaint } from "../graph/roleLanes.ts";
 import type { RefRole } from "../roles.ts";
@@ -17,6 +18,11 @@ function path(from: number, to: number, y1: number, y2: number): string {
   if (x1 === x2) return "M" + x1 + " " + y1 + "V" + y2;
   const my = (y1 + y2) / 2;
   return "M" + x1 + " " + y1 + "C" + x1 + " " + my + " " + x2 + " " + my + " " + x2 + " " + y2;
+}
+
+/** Count node: a small rounded square centred on the lane (r is half its side). */
+function countSquare(cx: number, cy: number, className: string, style: CSSProperties) {
+  return <rect x={cx - 7.5} y={cy - 7.5} width={15} height={15} rx={3} className={className} style={style} />;
 }
 
 export function graphWidth(columns: number): number {
@@ -108,13 +114,7 @@ export function GraphCell({
       ) : marker?.kind === "version" ? (
         <rect x={cx - 7.5} y={mid - 7.5} width={15} height={15} rx={2} className="dot-role" style={{ fill: roleColor("release") }} />
       ) : (
-        <circle
-          cx={cx}
-          cy={mid}
-          r={7.5}
-          className={"fold-node" + (fold.unpushed ? " is-unpushed" : "") + (row.isMerge ? " is-merge" : "")}
-          style={hollow ? { stroke: color } : { fill: color, stroke: color }}
-        />
+        countSquare(cx, mid, "fold-node" + (fold.unpushed ? " is-unpushed" : "") + (row.isMerge ? " is-merge" : ""), hollow ? { stroke: color } : { fill: color, stroke: color })
       );
     dot = (
       <g>
@@ -128,13 +128,7 @@ export function GraphCell({
     const text = countText(run.count);
     dot = (
       <g>
-        <circle
-          cx={cx}
-          cy={mid}
-          r={7.5}
-          className={"fold-node run-node" + (run.unpushed ? " is-unpushed" : "")}
-          style={run.unpushed ? { stroke: color } : { fill: color, stroke: color }}
-        />
+        {countSquare(cx, mid, "fold-node run-node" + (run.unpushed ? " is-unpushed" : ""), run.unpushed ? { stroke: color } : { fill: color, stroke: color })}
         <text x={cx} y={mid} className={"fold-count" + (text.length > 2 ? " is-small" : "") + (run.unpushed ? " is-unpushed" : "")} style={run.unpushed ? { fill: color } : undefined}>
           {text}
         </text>

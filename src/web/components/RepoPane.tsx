@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { ChevronRight, Download, EllipsisVertical, ExternalLink as ExternalIcon, EyeOff, RefreshCw, Trash2, X } from "lucide-react";
+import { Download, GitBranch, EllipsisVertical, ExternalLink as ExternalIcon, EyeOff, RefreshCw, Trash2, X } from "lucide-react";
 import type { Branch, Commit, GithubRepoStatus, RepoEntry, RepoSnapshot, RepoSyncState } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { computeGraph } from "../graph/lanes.ts";
@@ -18,6 +18,7 @@ import type { CommitMarker } from "./GraphCell.tsx";
 import { ExternalLink } from "./ExternalLink.tsx";
 import { ago, displayPath, untilTime } from "../format.ts";
 import { sortBranches } from "../model.ts";
+import { branchCountLabel, closesOnSelect } from "../branchSheet.ts";
 import { GithubContext, type GithubDetailTarget } from "../githubContext.ts";
 import { isMergedBranch, matchesFilter, type GithubFilter } from "../githubModel.ts";
 import { GithubDetail } from "./GithubDetail.tsx";
@@ -27,7 +28,7 @@ import { BranchList } from "./BranchList.tsx";
 import { CommitGraph, type FocusRequest, type RailMark } from "./CommitGraph.tsx";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./ui/button.tsx";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./ui/collapsible.tsx";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "./ui/sheet.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -36,26 +37,6 @@ import {
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu.tsx";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
-
-/** Browser view state: whether the "Branches" panel is open. Collapsed unless the user opened it. */
-const BRANCHES_OPEN_KEY = "gat.branchesOpen";
-
-function readBranchesOpen(): boolean {
-  try {
-    return localStorage.getItem(BRANCHES_OPEN_KEY) === "on";
-  } catch {
-    return false;
-  }
-}
-
-function writeBranchesOpen(open: boolean): void {
-  try {
-    if (open) localStorage.setItem(BRANCHES_OPEN_KEY, "on");
-    else localStorage.removeItem(BRANCHES_OPEN_KEY);
-  } catch {
-    // Blocked storage: the choice lasts for this session only.
-  }
-}
 
 const LOAD_MORE_STEP = 400;
 const EMPTY_REASONS = new Map<string, BoundaryReason[]>();
@@ -156,12 +137,8 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
   const [focus, setFocus] = useState<FocusRequest | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [missingTip, setMissingTip] = useState<string | null>(null);
-  // Collapsed by default; the user's last choice is remembered (all panes share it).
-  const [branchesOpen, setBranchesOpenState] = useState(readBranchesOpen);
-  const setBranchesOpen = useCallback((open: boolean) => {
-    setBranchesOpenState(open);
-    writeBranchesOpen(open);
-  }, []);
+  // The branch list lives in a drawer; it starts closed so the graph keeps the whole pane.
+  const [branchesOpen, setBranchesOpen] = useState(false);
   const [hideMerged, setHideMerged] = useState(false);
   const [requestedLimit, setRequestedLimit] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -310,6 +287,12 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
     focusHash(b.tipHash, b.name);
   };
 
+  /** Picking a branch in the drawer closes it so the graph is visible, unless its tip is not loaded (the note says why). */
+  const selectBranchFromSheet = (b: Branch) => {
+    selectBranch(b);
+    if (closesOnSelect(b.tipHash, rowIndex)) setBranchesOpen(false);
+  };
+
   const colorOf = (hash: string) => {
     const i = rowIndex.get(hash);
     return i === undefined ? null : shownPaint.color(layout.rows[i]!.color);
@@ -355,6 +338,18 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
   const mergedCount = branches.length - branches.filter(keepWhenHidingMerged).length;
   const ghContext = useMemo(() => ({ status: github ?? null, open: setDetail }), [github]);
   const dirtyTotal = snapshot?.worktrees.reduce((n, w) => n + (w.dirtyCount ?? 0), 0) ?? 0;
+  const countLabel = branchCountLabel(visibleBranches.length, branches.length, !!filter || hideMerged);
+  const missingNote =
+    missingTip && snapshot ? (
+      <>
+        <strong>{missingTip}</strong> points to a commit older than the {snapshot.commits.length} loaded commits.{" "}
+        {snapshot.truncated ? (
+          <button type="button" className="link" onClick={loadMore}>
+            Load {LOAD_MORE_STEP} more
+          </button>
+        ) : null}
+      </>
+    ) : null;
   const toggleFilter = (f: BranchFilter) => {
     setFilter(filter === f ? null : f);
     setBranchesOpen(true);
@@ -405,6 +400,21 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
                 </div>
               ) : null}
               <span className="flex-1" />
+              {snapshot ? (
+                <button
+                  type="button"
+                  className={cn("pill branches-trigger", branchesOpen && "is-active")}
+                  aria-haspopup="dialog"
+                  aria-expanded={branchesOpen}
+                  onClick={() => setBranchesOpen(true)}
+                  title="Show all branches of this repository"
+                  aria-label={"Branches " + countLabel}
+                >
+                  <GitBranch className="size-3.5" />
+                  <span className="branches-trigger-label">Branches</span>
+                  <span className="count">{countLabel}</span>
+                </button>
+              ) : null}
               <FetchStatus sync={sync} now={now} onFetch={() => void run(api.fetchNow(repo.id))} />
               {/* Non-modal: no scroll lock, so no runtime <style> tag for the Tauri CSP to block. */}
               <DropdownMenu modal={false}>
@@ -476,80 +486,78 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide }: Props) {
             <p className="px-4 py-6 text-muted-foreground">{sync?.snapshotError ? "" : "Reading repository…"}</p>
           ) : (
             <>
-              <Collapsible open={branchesOpen} onOpenChange={setBranchesOpen} className="branches">
-                <div className="branches-head">
-                  <CollapsibleTrigger asChild>
-                    <button type="button" className="branches-toggle">
-                      <ChevronRight className={cn("size-4 transition-transform", branchesOpen && "rotate-90")} />
-                      Branches
-                      <span className="count">{filter || hideMerged ? visibleBranches.length + "/" + branches.length : branches.length}</span>
-                    </button>
-                  </CollapsibleTrigger>
-                  <span className="flex-1" />
-                  {branchesOpen ? (
-                    <div className="segmented" role="group" aria-label="Filter branches">
-                      {filters.length ? (
-                        <button type="button" className={cn(!filter && "is-on")} aria-pressed={!filter} onClick={() => setFilter(null)}>
-                          All
-                        </button>
-                      ) : null}
-                      {filters.map((f) => (
-                        <button
-                          key={f.id}
-                          type="button"
-                          title={f.title}
-                          className={cn(f.tone, filter === f.id && "is-on")}
-                          aria-pressed={filter === f.id}
-                          onClick={() => toggleFilter(f.id)}
-                        >
-                          {f.label} <span className="count">{counts[f.id]}</span>
-                        </button>
-                      ))}
-                      {mergedCount > 0 ? (
-                        <button
-                          type="button"
-                          className={cn(hideMerged && "is-on")}
-                          aria-pressed={hideMerged}
-                          onClick={() => setHideMerged(!hideMerged)}
-                          title="Hide branches already merged into the default branch"
-                        >
-                          Hide merged <span className="count">{mergedCount}</span>
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-                <CollapsibleContent className="branches-body">
-                  <BranchList
-                    snapshot={snapshot}
-                    pinned={pinned}
-                    branches={rest}
-                    roleOf={roleOf}
-                    colorOf={colorOf}
-                    onSelect={selectBranch}
-                    selectedKey={selectedKey}
-                    dimBranch={lit ? (b) => !lit.branchActive(b) : undefined}
-                  />
-                  {filter && visibleBranches.length === 0 ? (
-                    <p className="branches-note">
-                      No branch matches this filter.{" "}
-                      <button type="button" className="link" onClick={() => setFilter(null)}>
-                        Show all branches
-                      </button>
-                    </p>
-                  ) : null}
-                  {missingTip ? (
-                    <p className="branches-note">
-                      <strong>{missingTip}</strong> points to a commit older than the {snapshot.commits.length} loaded commits.{" "}
-                      {snapshot.truncated ? (
-                        <button type="button" className="link" onClick={loadMore}>
-                          Load {LOAD_MORE_STEP} more
-                        </button>
-                      ) : null}
-                    </p>
-                  ) : null}
-                </CollapsibleContent>
-              </Collapsible>
+              {missingNote && !branchesOpen ? <p className="pane-note">{missingNote}</p> : null}
+              <Sheet open={branchesOpen} onOpenChange={setBranchesOpen}>
+                <SheetContent side="right" className="branches-sheet" aria-describedby={undefined}>
+                  <SheetHeader className="branches-sheet-head">
+                    <SheetTitle className="flex min-w-0 items-baseline gap-2">
+                      <span className="truncate">{repo.name}</span>
+                      <span className="shrink-0 text-sm font-normal text-muted-foreground">
+                        {countLabel} branch{branches.length === 1 ? "" : "es"}
+                      </span>
+                    </SheetTitle>
+                    <SheetDescription className="sr-only">Branches of {repo.name}. Pick one to scroll the graph to its tip.</SheetDescription>
+                    {filters.length || mergedCount > 0 ? (
+                      <div className="segmented self-start" role="group" aria-label="Filter branches">
+                        {filters.length ? (
+                          <button type="button" className={cn(!filter && "is-on")} aria-pressed={!filter} onClick={() => setFilter(null)}>
+                            All
+                          </button>
+                        ) : null}
+                        {filters.map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            title={f.title}
+                            className={cn(f.tone, filter === f.id && "is-on")}
+                            aria-pressed={filter === f.id}
+                            onClick={() => toggleFilter(f.id)}
+                          >
+                            {f.label} <span className="count">{counts[f.id]}</span>
+                          </button>
+                        ))}
+                        {mergedCount > 0 ? (
+                          <button
+                            type="button"
+                            className={cn(hideMerged && "is-on")}
+                            aria-pressed={hideMerged}
+                            onClick={() => setHideMerged(!hideMerged)}
+                            title="Hide branches already merged into the default branch"
+                          >
+                            Hide merged <span className="count">{mergedCount}</span>
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </SheetHeader>
+                  {/* Portaled out of the pane: re-provide the contexts the rows read. */}
+                  <GithubContext.Provider value={ghContext}>
+                    <PersonKeyContext.Provider value={contributors.keyOfPerson}>
+                      <div className="branches-sheet-body">
+                        <BranchList
+                          snapshot={snapshot}
+                          pinned={pinned}
+                          branches={rest}
+                          roleOf={roleOf}
+                          colorOf={colorOf}
+                          onSelect={selectBranchFromSheet}
+                          selectedKey={selectedKey}
+                          dimBranch={lit ? (b) => !lit.branchActive(b) : undefined}
+                        />
+                        {filter && visibleBranches.length === 0 ? (
+                          <p className="branches-note">
+                            No branch matches this filter.{" "}
+                            <button type="button" className="link" onClick={() => setFilter(null)}>
+                              Show all branches
+                            </button>
+                          </p>
+                        ) : null}
+                        {missingNote ? <p className="branches-note">{missingNote}</p> : null}
+                      </div>
+                    </PersonKeyContext.Provider>
+                  </GithubContext.Provider>
+                </SheetContent>
+              </Sheet>
               <CommitGraph
                 snapshot={snapshot}
                 items={items}

@@ -238,11 +238,11 @@ export function CommitGraph(props: Props) {
       const body = (
         <>
           {owner ? (
-            <span className="run-owner" style={{ color }}>
+            <span className="run-owner" style={{ "--lane": color } as React.CSSProperties}>
               {owner.name}
             </span>
           ) : merged ? (
-            <span className="run-owner is-merged" style={{ color }} title={"Merged from " + merged + " (no branch points here any more)"}>
+            <span className="run-owner is-merged" style={{ "--lane": color } as React.CSSProperties} title={"Merged from " + merged + " (no branch points here any more)"}>
               {merged}
             </span>
           ) : null}

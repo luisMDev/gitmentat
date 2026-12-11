@@ -87,15 +87,43 @@ function summaryTitle(g: BranchGithub): string {
 }
 
 /**
+ * The branch's PR number (state icon and color), drawn first in branch labels
+ * and branch rows, right after the owner avatar. Never shrinks, so long
+ * titles truncate instead. Click opens the PR in the detail panel.
+ */
+export function BranchPrNumber({ branch }: { branch: Branch }) {
+  const { open } = useGithubPane();
+  const pr = branch.annotations.github?.pr;
+  if (!pr) return null;
+  const openPr = (e: MouseEvent | KeyboardEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    open({ kind: "branch", key: branch.key, tab: "pr" });
+  };
+  return (
+    <span
+      className="ref-pr"
+      role="button"
+      tabIndex={0}
+      onClick={openPr}
+      onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && openPr(e)}
+      aria-label={"Pull request #" + pr.number + " (" + PR_STATE_LABEL[pr.state] + ")"}
+    >
+      <PrChip pr={pr} />
+    </span>
+  );
+}
+
+/**
  * Compact GitHub summary of a branch. "label" (inside a ref label in the
  * graph) shows PR number, checks and conflicts; "row" (branch list) adds
  * one attention mark (conflicts, changes requested, unresolved threads or
  * approved) in fixed columns.
  */
-export function GithubBadge({ branch, placement }: { branch: Branch; placement: "label" | "row" }) {
+export function GithubBadge({ branch, placement, hidePr = false }: { branch: Branch; placement: "label" | "row"; hidePr?: boolean }) {
   const { status, open } = useGithubPane();
   const g = branch.annotations.github;
-  if (!g) return placement === "row" ? <span className="gh gh-row is-empty" /> : null;
+  if (!g) return placement === "row" ? <span className={"gh gh-row is-empty" + (hidePr ? " no-pr" : "")} /> : null;
   const pr = g.pr;
   const openDetail = (e: MouseEvent | KeyboardEvent) => {
     e.stopPropagation();
@@ -108,7 +136,7 @@ export function GithubBadge({ branch, placement }: { branch: Branch; placement: 
   const live = pr && (pr.state === "open" || pr.state === "draft");
   return (
     <span
-      className={"gh gh-" + placement + (status?.stale ? " is-stale" : "")}
+      className={"gh gh-" + placement + (placement === "row" && hidePr ? " no-pr" : "") + (status?.stale ? " is-stale" : "")}
       role="button"
       tabIndex={0}
       onClick={openDetail}
@@ -118,13 +146,13 @@ export function GithubBadge({ branch, placement }: { branch: Branch; placement: 
     >
       {placement === "row" ? (
         <>
-          <span className="gh-col gh-col-pr">{pr ? <PrChip pr={pr} /> : null}</span>
+          {hidePr ? null : <span className="gh-col gh-col-pr">{pr ? <PrChip pr={pr} /> : null}</span>}
           <span className="gh-col gh-col-checks">{g.checks ? <ChecksChip checks={g.checks} placement="row" /> : null}</span>
           <span className="gh-col gh-col-attention">{live ? <AttentionMark pr={pr} /> : null}</span>
         </>
       ) : (
         <>
-          {pr ? <PrChip pr={pr} /> : null}
+          {pr && !hidePr ? <PrChip pr={pr} /> : null}
           {g.checks ? <ChecksChip checks={g.checks} placement="label" /> : null}
           {live && pr.mergeable === "conflicting" ? <span className="gh-conflict"><Icon name="conflict" size={10} /></span> : null}
         </>

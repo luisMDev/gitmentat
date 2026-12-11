@@ -63,15 +63,19 @@
   --agent-wait: oklch(0.6 0.24 350);
   --agent-wait-ink: oklch(0.99 0 0);
 
-  /* Commit graph lanes */
-  --lane-0: oklch(0.58 0.15 250);
-  --lane-1: oklch(0.65 0.15 65);
-  --lane-2: oklch(0.6 0.14 150);
-  --lane-3: oklch(0.6 0.17 330);
-  --lane-4: oklch(0.6 0.19 25);
-  --lane-5: oklch(0.62 0.11 190);
-  --lane-6: oklch(0.58 0.15 290);
-  --lane-7: oklch(0.65 0.12 100);
+  /* Commit graph lanes: fully saturated hues at one brightness (HSV S=100%,
+     V=68% on light glass), in hue steps so neighbour lanes stay apart. */
+  --lane-0: #006aae; /* blue */
+  --lane-1: #ae0072; /* magenta */
+  --lane-2: #00ae08; /* green */
+  --lane-3: #ae6a00; /* orange */
+  --lane-4: #8200ae; /* purple */
+  --lane-5: #009dae; /* cyan */
+  --lane-6: #ae2200; /* red */
+  --lane-7: #a1ae00; /* yellow */
+  --lane-8: #ae003b; /* pink */
+  --lane-9: #00ae6e; /* teal */
+  --lane-10: #2e00ae; /* indigo */
   --graph-bg: oklch(0.985 0.004 255);
 
   /* Key ref roles (main, development, staging, production, release).
@@ -80,6 +84,7 @@
   --role-main: oklch(0.5 0.2 268);
   /* Lanes, nodes and labels of contributors turned off in the filter. */
   --lane-dim: oklch(0.55 0 0 / 0.18);
+  --pr-merged: oklch(0.58 0.15 290);
   --role-development: oklch(0.5 0.1 195);
   --role-staging: oklch(0.53 0.15 50);
   --role-production: oklch(0.5 0.2 330);
@@ -145,20 +150,24 @@
   --agent-wait: oklch(0.72 0.15 350);
   --agent-wait-ink: oklch(0.2 0.04 350);
 
-  /* Lanes: one lightness band (~0.72) so every lane reads on black, chroma
-     kept moderate so long lines stay calm. */
-  --lane-0: oklch(0.72 0.11 250);
-  --lane-1: oklch(0.78 0.11 72);
-  --lane-2: oklch(0.75 0.11 155);
-  --lane-3: oklch(0.72 0.12 335);
-  --lane-4: oklch(0.7 0.13 28);
-  --lane-5: oklch(0.76 0.09 192);
-  --lane-6: oklch(0.72 0.11 292);
-  --lane-7: oklch(0.79 0.09 105);
+  /* Lanes: fully saturated hues at one brightness (HSV S=100%, V=85%), in hue
+     steps so neighbour lanes stay apart; vivid on the near-black graph. */
+  --lane-0: #0085d9; /* blue */
+  --lane-1: #d9008f; /* magenta */
+  --lane-2: #00d90a; /* green */
+  --lane-3: #d98500; /* orange */
+  --lane-4: #a300d9; /* purple */
+  --lane-5: #00c4d9; /* cyan */
+  --lane-6: #d92b00; /* red */
+  --lane-7: #c9d900; /* yellow */
+  --lane-8: #d9004a; /* pink */
+  --lane-9: #00d98a; /* teal */
+  --lane-10: #3a00d9; /* indigo */
   --graph-bg: oklch(0.16 0.002 286);
 
   --role-main: oklch(0.76 0.09 268);
   --lane-dim: oklch(0.85 0 0 / 0.14);
+  --pr-merged: oklch(0.72 0.11 292);
   --role-development: oklch(0.78 0.08 195);
   --role-staging: oklch(0.78 0.09 62);
   --role-production: oklch(0.76 0.1 335);

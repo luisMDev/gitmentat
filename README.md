@@ -19,6 +19,12 @@ are local or remote, and what they are doing: working, waiting for you, done
 or idle. A pane header counts them; the branch list can filter to branches
 with agents or with an agent waiting for you.
 
+The branch list opens in a drawer from the right: the "Branches N" button in
+each pane header shows every branch of that repository (key branches first,
+filters, upstream, position against the default branch, agents, CI and PR).
+Picking a branch closes the drawer and scrolls the graph to its tip, so the
+graph keeps the whole height of the pane.
+
 Phase 4: a desktop app (Tauri v2) that starts the same server as a sidecar
 and shows the same UI in a native window. See [Desktop app](#desktop-app).
 

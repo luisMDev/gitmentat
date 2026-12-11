@@ -18,12 +18,12 @@ import { GithubBadge } from "./GithubBadge.tsx";
  * commit's ref label (keep it to an icon or two), "row" is the branch list row
  * (room for a short summary).
  */
-export function BranchAnnotationsSlot({ branch, placement }: { branch: Branch; placement: "label" | "row" }) {
+export function BranchAnnotationsSlot({ branch, placement, prFirst = false }: { branch: Branch; placement: "label" | "row"; /** The PR number is drawn at the start of the label (BranchPrNumber), not here. */ prFirst?: boolean }) {
   const { open } = useGithubPane();
   return (
     <>
       <AgentBadges agents={agentsOf(branch)} placement={placement} onOpen={() => open({ kind: "branch", key: branch.key, tab: "agents" })} />
-      <GithubBadge branch={branch} placement={placement} />
+      <GithubBadge branch={branch} placement={placement} hidePr={prFirst} />
     </>
   );
 }

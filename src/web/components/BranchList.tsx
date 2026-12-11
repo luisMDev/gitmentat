@@ -4,6 +4,7 @@ import type { Branch, RepoSnapshot } from "../../shared/types.ts";
 import { checksStateOf, isMergedBranch } from "../githubModel.ts";
 import { cn } from "../lib/utils.ts";
 import { BranchAnnotationsSlot } from "./BranchAnnotationsSlot.tsx";
+import { BranchPrNumber } from "./GithubBadge.tsx";
 import { OwnerAvatar } from "./OwnerChip.tsx";
 import { BranchHoverCard } from "./BranchCard.tsx";
 import { branchRowCard } from "../branchCard.ts";
@@ -117,6 +118,7 @@ export function BranchList({ snapshot, pinned, branches, roleOf, colorOf, onSele
           <span className="branch-name" style={{ "--lane": color ?? "var(--muted-foreground)" } as CSSProperties} title="">
             <span className="branch-owner-slot">{owner ? <OwnerAvatar person={owner} /> : null}</span>
             <span className="lane-dot" />
+            <BranchPrNumber branch={b} />
             {isHead ? <span className="ref-head">HEAD</span> : null}
             <span className={cn("branch-name-text", name.isPrTitle && "is-pr-title")}>{name.text}</span>
             <Presence branch={b} />
@@ -130,7 +132,7 @@ export function BranchList({ snapshot, pinned, branches, roleOf, colorOf, onSele
         </BranchHoverCard>
         <UpstreamCell branch={b} />
         <DefaultCell branch={b} defaultName={defaultName} />
-        <BranchAnnotationsSlot branch={b} placement="row" />
+        <BranchAnnotationsSlot branch={b} placement="row" prFirst />
       </button>
     );
   };
@@ -142,7 +144,7 @@ export function BranchList({ snapshot, pinned, branches, roleOf, colorOf, onSele
         <span>Upstream</span>
         <span>vs {defaultName ?? "default"}</span>
         <span>Agents</span>
-        <span>CI · PR</span>
+        <span>CI</span>
       </div>
       {pinned.length ? (
         <div className="branch-group" aria-hidden="true">
