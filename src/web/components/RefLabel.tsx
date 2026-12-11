@@ -1,21 +1,23 @@
-import type { CSSProperties, ReactNode } from "react";
-import type { BranchOwnership } from "../../shared/types.ts";
+import type { CSSProperties, ReactElement, ReactNode } from "react";
+import type { Commit } from "../../shared/types.ts";
 import type { CommitLabel } from "../model.ts";
 import { branchDisplayName, worktreeName } from "../model.ts";
 import { displayPath } from "../format.ts";
 import { BranchAnnotationsSlot } from "./BranchAnnotationsSlot.tsx";
 import { Icon } from "./Icon.tsx";
 import { AgentBadges } from "./AgentBadges.tsx";
+import { agentLine } from "../agentModel.ts";
 import { useGithubPane } from "../githubContext.ts";
-import { ROLE_META } from "../roles.ts";
 import { cn } from "../lib/utils.ts";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
-import { ownerSummary } from "../ownerModel.ts";
+import { branchCard, isMergedLabel, isMergedRemote, ownedBranch, type BranchCardModel } from "../branchCard.ts";
+import { BranchCard } from "./BranchCard.tsx";
+import { OwnerAvatar } from "./OwnerChip.tsx";
 
 function SyncCounts({ ahead, behind }: { ahead: number | null; behind: number | null }) {
   if (!ahead && !behind) return null;
   return (
-    <span className="ref-sync" title={(ahead ?? 0) + " ahead, " + (behind ?? 0) + " behind its upstream"}>
+    <span className="ref-sync">
       {ahead ? "↑" + ahead : null}
       {behind ? "↓" + behind : null}
     </span>
@@ -48,31 +50,50 @@ export function BranchName({ name, details, className }: { name: ReturnType<type
 }
 
 /**
- * One ref pill. `now` adds the branch owner to the title; `extra` is drawn at
- * the end of the pill (the folded commit count).
+ * Hover card around a branch pill: the pill keeps the same size and content
+ * hovered or not, and the card carries everything else (owner, PR, tip commit,
+ * checks, agents). `title=""` keeps the row's native tooltip from showing too.
+ */
+function WithCard({ card, now, children }: { card: BranchCardModel | null; now: number; children: ReactElement }) {
+  if (!card) return children;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
+      <TooltipContent side="bottom" align="start" className="ref-card">
+        <BranchCard card={card} now={now} />
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * One ref pill. Branch pills start with their owner's avatar and show the
+ * rest on hover in a card (needs `now`); `commit` is the row's commit, the
+ * branch tip, for the card. `extra` is drawn at the end of the pill (the
+ * folded commit count).
  */
 export function RefLabel({
   label,
   color,
   now,
+  commit = null,
   extra = null,
   dimmed = false,
 }: {
   label: CommitLabel;
   color: string;
   now?: number;
+  commit?: Commit | null;
   extra?: ReactNode;
   /** Drawn faint: the contributor filter turned off everyone who worked on it. */
   dimmed?: boolean;
 }) {
-  const ownerLine = (b: { owner?: BranchOwnership | null }) =>
-    b.owner && now !== undefined ? "\n" + ownerSummary(b.owner, now) : "";
   const style = { "--lane": color } as CSSProperties;
   const { open } = useGithubPane();
 
   if (label.kind === "detached") {
     return (
-      <span className={cn("ref ref-detached", dimmed && "is-dimmed")} style={style} title={"Detached HEAD in " + displayPath(label.worktree.path)}>
+      <span className={cn("ref ref-detached", dimmed && "is-dimmed")} style={style} title={["Detached HEAD in " + displayPath(label.worktree.path), ...label.agents.map(agentLine)].join("\n")}>
         <span className="ref-head">HEAD</span>
         {!label.worktree.isMain ? <span className="ref-name">{worktreeName(label.worktree)}</span> : null}
         <AgentBadges agents={label.agents} placement="label" onOpen={() => open({ kind: "agents" })} />
@@ -97,62 +118,62 @@ export function RefLabel({
     );
   }
 
+  const card = now === undefined ? null : branchCard(label, commit, now);
+  const owner = ownedBranch(label)?.owner?.owner ?? null;
+  const avatar = owner ? <OwnerAvatar person={owner} className="ref-owner" /> : null;
+
   if (label.kind === "remote") {
     const b = label.branch;
-    const merged = (!label.role || label.role === "release") && b.mergedIntoDefault && !b.isDefault && b.presence === "remote";
+    const merged = isMergedRemote(label);
     const name = branchDisplayName(b, label.remote.fullName);
-    const where = (b.local ? "local " + b.name + " is elsewhere" : "remote only") + (b.local ? "" : ownerLine(b));
     return (
-      <span
-        className={cn("ref ref-remote", dimmed && "is-dimmed", merged && "is-merged", label.role && "ref-role role-" + label.role)}
-        style={style}
-        title={name.isPrTitle ? undefined : (label.role ? ROLE_META[label.role].title + ": " : "") + label.remote.fullName + " (" + where + ")"}
-      >
-        <Icon name="cloud" size={11} />
-        <BranchName name={name} className="ref-name" details={(label.role ? ROLE_META[label.role].title + ", " : "") + where} />
-        {merged ? <Icon name="check" size={10} title="Merged into the default branch" /> : null}
-        {b.local ? null : <BranchAnnotationsSlot branch={b} placement="label" />}
-        {extra}
-      </span>
+      <WithCard card={card} now={now ?? 0}>
+        <span
+          className={cn("ref ref-remote", dimmed && "is-dimmed", merged && "is-merged", label.role && "ref-role role-" + label.role)}
+          style={style}
+          title=""
+          tabIndex={0}
+          aria-label={name.text + (name.isPrTitle ? " (branch " + name.refName + ")" : "") + (owner ? ", owner " + owner.name : "")}
+        >
+          {avatar}
+          <Icon name="cloud" size={11} />
+          <span className={cn("ref-name", name.isPrTitle && "is-pr-title")}>{name.text}</span>
+          {merged ? <Icon name="check" size={10} /> : null}
+          {b.local ? null : <BranchAnnotationsSlot branch={b} placement="label" />}
+          {extra}
+        </span>
+      </WithCard>
     );
   }
 
   const { branch, syncedRemotes, isHead, worktree, role } = label;
   const local = branch.local!;
-  // Key branches (except releases) are never dimmed: being level with main is their normal state.
-  const merged =
-    (!role || role === "release") &&
-    !branch.isDefault &&
-    ((branch.mergedIntoDefault && (branch.vsDefault?.behind ?? 0) > 0) || branch.annotations.github?.pr?.state === "merged");
+  const merged = isMergedLabel(label);
   const name = branchDisplayName(branch, branch.name);
-  const titleParts = [(role ? ROLE_META[role].title + ": " : "") + branch.name];
-  if (syncedRemotes.length) titleParts.push("in sync with " + syncedRemotes.map((r) => r.fullName).join(", "));
-  else if (branch.remotes.length === 0) titleParts.push("local only");
-  if (worktree) titleParts.push("checked out in " + displayPath(worktree.path));
-  if (merged) titleParts.push("merged into " + "the default branch");
   return (
-    <span
-      className={cn("ref ref-branch", dimmed && "is-dimmed", isHead && "is-head", merged && "is-merged", worktree && "in-worktree", role && "ref-role role-" + role)}
-      style={style}
-      title={name.isPrTitle ? undefined : titleParts.join(", ") + ownerLine(branch)}
-    >
-      {isHead ? <span className="ref-head">HEAD</span> : null}
-      {worktree ? <Icon name="worktree" size={11} /> : null}
-      <BranchName
-        name={name}
-        className="ref-name"
-        details={[...(role ? [ROLE_META[role].title] : []), ...titleParts.slice(1)].join(", ") + ownerLine(branch)}
-      />
-      <SyncCounts ahead={local.ahead} behind={local.behind} />
-      {merged ? <Icon name="check" size={10} /> : null}
-      <BranchAnnotationsSlot branch={branch} placement="label" />
-      {syncedRemotes.length ? (
-        <span className="ref-remote-part">
-          <Icon name="cloud" size={11} />
-          {syncedRemotes.map((r) => r.remote).join(", ")}
-        </span>
-      ) : null}
-      {extra}
-    </span>
+    <WithCard card={card} now={now ?? 0}>
+      <span
+        className={cn("ref ref-branch", dimmed && "is-dimmed", isHead && "is-head", merged && "is-merged", worktree && "in-worktree", role && "ref-role role-" + role)}
+        style={style}
+        title=""
+        tabIndex={0}
+        aria-label={name.text + (name.isPrTitle ? " (branch " + name.refName + ")" : "") + (owner ? ", owner " + owner.name : "")}
+      >
+        {avatar}
+        {isHead ? <span className="ref-head">HEAD</span> : null}
+        {worktree ? <Icon name="worktree" size={11} /> : null}
+        <span className={cn("ref-name", name.isPrTitle && "is-pr-title")}>{name.text}</span>
+        <SyncCounts ahead={local.ahead} behind={local.behind} />
+        {merged ? <Icon name="check" size={10} /> : null}
+        <BranchAnnotationsSlot branch={branch} placement="label" />
+        {syncedRemotes.length ? (
+          <span className="ref-remote-part">
+            <Icon name="cloud" size={11} />
+            {syncedRemotes.map((r) => r.remote).join(", ")}
+          </span>
+        ) : null}
+        {extra}
+      </span>
+    </WithCard>
   );
 }

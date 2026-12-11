@@ -633,6 +633,51 @@
   opacity: 0.75;
   white-space: pre-line;
 }
+.ref-card {
+  display: block;
+  max-width: 360px;
+  padding: 8px 10px;
+}
+.ref-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 240px;
+}
+.ref-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.ref-card-role {
+  opacity: 0.7;
+}
+.ref-card-section {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in oklab, currentColor 18%, transparent);
+}
+.ref-card-section .owner-tip-body {
+  min-width: 0;
+}
+.ref-card-pr,
+.ref-card-subject {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.ref-card-state {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ref-card-muted {
+  opacity: 0.72;
+  overflow-wrap: anywhere;
+}
+.ref-card-hash {
+  font-family: var(--font-mono);
+}
 .ref .icon,
 .ref svg {
   flex: 0 0 auto;
@@ -1468,8 +1513,8 @@
   color: var(--muted-foreground);
 }
 
-/* Branches only: no message, author or date columns; they show on hover,
-   on a selected commit and inside an expanded run. */
+/* Branches only: no message, author or date columns; they show on a
+   selected commit and inside an expanded run. */
 .commit-row.is-compact {
   grid-template-columns: var(--graph-w) minmax(0, 1fr);
 }
@@ -1487,18 +1532,14 @@
   opacity: 0.8;
   white-space: nowrap;
 }
-.commit-row.is-compact:hover .commit-subject,
+/* Hovering never reveals text (no layout shift): branch details are in the
+   label's hover card, a row's message in its tooltip. */
 .commit-row.is-compact.is-selected .commit-subject,
 .commit-row.is-compact.in-run .commit-subject {
   display: block;
 }
-.commit-row.is-compact:hover .commit-meta,
 .commit-row.is-compact.is-selected .commit-meta {
   display: inline;
-}
-/* Label-less merge rows stay blank on hover: the message shows in a tooltip. */
-.commit-row.is-compact.is-merge-tip:not(.is-selected) :is(.commit-subject, .commit-meta) {
-  display: none;
 }
 .commit-row.is-compact {
   cursor: default;
@@ -1635,58 +1676,13 @@
     inset 0 1px 0 oklch(1 0 0 / 0.18),
     0 0 0 1px oklch(0.7 0.08 var(--hue) / 0.35);
 }
-.owner-avatar.is-mini {
-  width: 13px;
-  height: 13px;
-  font-size: 0;
-  margin-left: -5px;
-  box-shadow: 0 0 0 1.5px var(--graph-bg);
+/* Owner avatar at the start of a branch pill: just the initials, the name is in the card. */
+.ref .ref-owner {
+  margin-left: -6px;
 }
-.owner-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex: 0 0 auto;
-  height: 20px;
-  padding: 0 7px 0 2px;
-  border-radius: 999px;
-  font-size: 11.5px;
-  white-space: nowrap;
-  color: var(--foreground);
-  background: var(--glass-subtle);
-  box-shadow:
-    var(--glass-highlight),
-    inset 0 0 0 1px var(--glass-edge);
-  cursor: default;
-}
-.owner-chip:focus-visible {
+.ref[tabindex]:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 1px;
-}
-.owner-name {
-  font-weight: 600;
-  max-width: 12ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.owner-age {
-  color: var(--muted-foreground);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-}
-.owner-others {
-  display: inline-flex;
-  align-items: center;
-  padding-left: 5px;
-}
-.owner-more {
-  margin-left: 2px;
-  color: var(--muted-foreground);
-  font-size: 10.5px;
-  font-weight: 600;
-}
-.owner-tip {
-  padding: 8px 10px;
 }
 .owner-tip-body {
   display: flex;
@@ -1845,7 +1841,6 @@
   filter: grayscale(1);
 }
 .ref.is-dimmed,
-.owner-chip.is-dimmed,
 .branch-row.is-dimmed .branch-name,
 .branch-row.is-dimmed > :not(.branch-name) {
   opacity: 0.25;
