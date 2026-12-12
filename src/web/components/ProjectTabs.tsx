@@ -8,7 +8,6 @@ import type { Project, RepoEntry } from "../../shared/types.ts";
 import { MAX_PROJECT_NAME } from "../../shared/projects.ts";
 import { api } from "../api.ts";
 import { setActiveProjectLocally, setProjectOrderLocally } from "../store.ts";
-import { selectedTabStyle, TAB_STYLE_CLASSES } from "../tabStyle.ts";
 import { AddRepoPanel, useFolderBrowser } from "./AddRepo.tsx";
 import { summaryText, summaryTone, type ProjectSummary } from "../projectSummary.ts";
 import { cn } from "../lib/utils.ts";
@@ -193,7 +192,6 @@ export function ProjectTabs({ projects, activeId, repos, summaries, onError }: P
   const [pendingRename, setPendingRename] = React.useState<string | null>(null);
   const [addingTo, setAddingTo] = React.useState<Project | null>(null);
   const [dragging, setDragging] = React.useState<string | null>(null);
-  const style = TAB_STYLE_CLASSES[selectedTabStyle()];
   // A press becomes a drag only after the pointer moves 6px, so clicks,
   // double-clicks and the context menu keep working.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -288,7 +286,7 @@ export function ProjectTabs({ projects, activeId, repos, summaries, onError }: P
                         <div
                           className={cn(
                             "group/tab flex h-8 items-center rounded-full text-[13px] transition-colors",
-                            active ? style.tab : "text-muted-foreground hover:bg-hover hover:text-foreground",
+                            active ? "tab-card text-foreground" : "border border-transparent text-muted-foreground hover:bg-hover hover:text-foreground",
                           )}
                         >
                           <button
@@ -307,12 +305,7 @@ export function ProjectTabs({ projects, activeId, repos, summaries, onError }: P
                           >
                             {tone ? <span className={cn("size-1.5 rounded-full", TONE_DOT[tone])} aria-hidden /> : null}
                             <span className={cn("max-w-48 truncate", active && "font-medium")}>{p.name}</span>
-                            <span
-                              className={cn(
-                                "rounded-full px-1.5 font-mono text-[10.5px] leading-4 tabular-nums",
-                                active ? style.count : "bg-black/[0.05] text-muted-foreground dark:bg-white/[0.07]",
-                              )}
-                            >
+                            <span className="rounded-full bg-black/[0.05] px-1.5 font-mono text-[10.5px] leading-4 tabular-nums text-muted-foreground dark:bg-white/[0.07]">
                               {p.repoIds.length}
                             </span>
                           </button>
@@ -321,8 +314,7 @@ export function ProjectTabs({ projects, activeId, repos, summaries, onError }: P
                               type="button"
                               aria-label={"Options for " + p.name}
                               className={cn(
-                                "mr-1 flex size-6 items-center justify-center rounded-full",
-                                style.menu,
+                                "mr-1 flex size-6 items-center justify-center rounded-full text-muted-foreground hover:bg-hover hover:text-foreground",
                                 !active && "hidden",
                               )}
                             >

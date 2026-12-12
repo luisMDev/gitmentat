@@ -1937,8 +1937,8 @@
   stroke-linecap: round;
 }
 
-/* Selected project tab, style "C" (see tabStyle.ts): the repository pane card
-   in pill form, with the same sheen, surface, hairline border and shadow. */
+/* Selected project tab: the repository pane card in pill form, with the same
+   sheen, surface, hairline border and shadow. */
 .tab-card {
   border: 1px solid var(--pane-border);
   background: var(--pane-sheen), var(--pane-bg);
