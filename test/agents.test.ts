@@ -303,7 +303,7 @@ function pr(p: Partial<PullRequestInfo>): PullRequestInfo {
   return {
     number: 7, title: "Add thing", url: "https://github.com/o/r/pull/7", state: "open", isDraft: false, merged: false,
     createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-01T00:00:00Z", mergedAt: null, closedAt: null,
-    headRef: "x", headOid: "abc", baseRef: "main", isCrossRepository: false, headOwner: "o", author: { login: "alice", isBot: false },
+    headRef: "x", headOid: "abc", baseRef: "main", mergeCommit: null, isCrossRepository: false, headOwner: "o", author: { login: "alice", isBot: false },
     reviewDecision: null, mergeable: "mergeable", mergeStateStatus: "CLEAN", commentCount: 0, reviewCount: 0, unresolvedThreads: 0, totalThreads: 0, reviews: [], checks: null,
     ...p,
   };

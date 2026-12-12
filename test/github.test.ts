@@ -180,6 +180,15 @@ describe("summarizeRollup", () => {
 // Pull requests ---------------------------------------------------------------------
 
 describe("mapPullRequest", () => {
+  test("merge commit with its parents for merged PRs, null otherwise", () => {
+    const merged = mapPullRequest(
+      rawPr({ number: 3, headRefName: "feat/s", headRefOid: "h3", state: "MERGED", merged: true, mergeCommit: { oid: "s3", parents: { nodes: [{ oid: "m2" }, null] } } }),
+    );
+    expect(merged.mergeCommit).toEqual({ oid: "s3", parents: ["m2"] });
+    expect(mapPullRequest(rawPr({ number: 4, headRefName: "feat/o", headRefOid: "h4", mergeCommit: null })).mergeCommit).toBeNull();
+    expect(mapPullRequest(rawPr({ number: 5, headRefName: "feat/p", headRefOid: "h5" })).mergeCommit).toBeNull();
+  });
+
   test("states, review data, unresolved threads and author bot flag", () => {
     const pr = mapPullRequest(
       rawPr({

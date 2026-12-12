@@ -75,6 +75,7 @@ fragment GatPullRequestBase on PullRequest {
   headRefName
   headRefOid
   baseRefName
+  mergeCommit { oid parents(first: 2) { nodes { oid } } }
   isCrossRepository
   headRepositoryOwner { login }
   author { __typename login }
@@ -203,6 +204,8 @@ export interface RawPullRequest {
   headRefName: string;
   headRefOid: string;
   baseRefName: string;
+  /** Commit the merge created on the base branch; null until merged. Optional so older fixtures stay valid. */
+  mergeCommit?: { oid: string; parents?: { nodes: ({ oid: string } | null)[] } | null } | null;
   isCrossRepository: boolean;
   headRepositoryOwner: { login: string } | null;
   author: RawActor | null;

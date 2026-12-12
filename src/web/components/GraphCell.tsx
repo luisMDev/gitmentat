@@ -9,13 +9,14 @@ export const ROW_HEIGHT = 28;
 export const LANE_WIDTH = 16;
 const PAD = 8;
 
-function x(col: number): number {
+/** Horizontal centre of a lane column inside the graph cell. */
+export function laneX(col: number): number {
   return PAD + col * LANE_WIDTH + LANE_WIDTH / 2;
 }
 
 function path(from: number, to: number, y1: number, y2: number): string {
-  const x1 = x(from);
-  const x2 = x(to);
+  const x1 = laneX(from);
+  const x2 = laneX(to);
   if (x1 === x2) return "M" + x1 + " " + y1 + "V" + y2;
   const my = (y1 + y2) / 2;
   return "M" + x1 + " " + y1 + "C" + x1 + " " + my + " " + x2 + " " + my + " " + x2 + " " + y2;
@@ -87,7 +88,7 @@ export function GraphCell({
   const w = graphWidth(columns);
   const mid = height / 2;
   const color = paint.color(row.color);
-  const cx = x(row.col);
+  const cx = laneX(row.col);
   const line = (key: string, s: Segment, y1: number, y2: number, lit: boolean) => (
     <path key={key} d={path(s.from, s.to, y1, y2)} className={lit && paint.role(s.color) ? "is-role" : undefined} style={{ stroke: lit ? paint.color(s.color) : DIM_LANE }} />
   );

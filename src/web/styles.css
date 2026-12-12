@@ -1918,3 +1918,21 @@
   opacity: 0.25;
   filter: grayscale(1);
 }
+
+/* Squash/rebase-merged branches --------------------------------------------------------
+   The PR was merged without a merge commit. The branch is drawn as before;
+   only a dashed edge in its lane color joins its tip to the commit the merge
+   created. */
+
+.squash-link {
+  position: absolute;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.squash-link path {
+  fill: none;
+  stroke-width: 2;
+  stroke-dasharray: 4 4;
+  stroke-linecap: round;
+}

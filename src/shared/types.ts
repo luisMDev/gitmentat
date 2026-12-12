@@ -290,6 +290,13 @@ export interface PullRequestInfo {
   headRef: string;
   headOid: string;
   baseRef: string;
+  /**
+   * The commit the merge created on the base branch, with its parents (merged
+   * PRs only, else null). A regular merge commit has the PR head as a parent; a
+   * squash or rebase merge does not, so the branch's own commits never become
+   * ancestors of the base branch (see src/web/graph/squash.ts).
+   */
+  mergeCommit: { oid: string; parents: string[] } | null;
   /** The head branch lives in a fork. */
   isCrossRepository: boolean;
   /** Owner login of the head repository (the fork owner for fork PRs); null when the fork was deleted. */

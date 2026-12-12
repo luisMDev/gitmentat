@@ -34,6 +34,7 @@ function pr(number: number, state: PrState, b: Branch, c: ChecksSummary | null):
     headRef: b.name,
     headOid: head,
     baseRef: "develop",
+    mergeCommit: null,
     isCrossRepository: false,
     headOwner: "example",
     // The PR author is the branch's git owner, by the local part of their email.

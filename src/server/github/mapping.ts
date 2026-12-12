@@ -203,6 +203,9 @@ export function mapPullRequest(pr: RawPullRequest): PullRequestInfo {
     headRef: pr.headRefName,
     headOid: pr.headRefOid,
     baseRef: pr.baseRefName,
+    mergeCommit: pr.mergeCommit?.oid
+      ? { oid: pr.mergeCommit.oid, parents: (pr.mergeCommit.parents?.nodes ?? []).filter((n): n is { oid: string } => !!n).map((n) => n.oid) }
+      : null,
     isCrossRepository: pr.isCrossRepository,
     headOwner: pr.headRepositoryOwner?.login ?? null,
     author: mapActor(pr.author),

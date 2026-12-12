@@ -8,6 +8,7 @@ import { boundaryMarks, keyLineCommits, rowOwners, snapshotSyncClasses } from ".
 import { useGraphView } from "../graphMode.ts";
 import { lanePaint, roleLanes } from "../graph/roleLanes.ts";
 import { highlight, repoContributors } from "../graph/contributors.ts";
+import { loadedAncestry, squashMerges, squashOverlay } from "../graph/squash.ts";
 import { useLocalStorage } from "../hooks.ts";
 import { ContributorFilter } from "./ContributorFilter.tsx";
 import { PersonKeyContext } from "./OwnerChip.tsx";
@@ -272,6 +273,18 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
         : highlight({ items, layout, owners, isKey: (b) => roles.has(b.key), contributors, active: (k) => !off.has(k) }),
     [off, items, layout, owners, roles, contributors],
   );
+
+  // Branches merged by squash or rebase (PR merged, head not an ancestor of
+  // the merge commit): a dashed edge ties their tip to the merge commit.
+  const squash = useMemo(() => {
+    if (!snapshot) return null;
+    const merges = squashMerges(snapshot.branches, {
+      isKey: (b) => roles.has(b.key),
+      defaultBranch: snapshot.defaultBranch?.name ?? null,
+      isAncestor: loadedAncestry(snapshot.commits),
+    });
+    return merges.length ? squashOverlay({ merges, layout, rowIndex }) : null;
+  }, [snapshot, roles, layout, rowIndex]);
 
   const loadingMore = requestedLimit !== null && (snapshot?.commitLimit ?? 0) < requestedLimit;
 
@@ -590,6 +603,7 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
                 paint={paint}
                 dimRow={lit ? (i) => !lit.rowActive[i] : undefined}
                 litLines={lit?.lines}
+                squash={squash}
                 dimBranch={lit ? (b) => !lit.branchActive(b) : undefined}
                 markers={markers}
                 rail={rail}

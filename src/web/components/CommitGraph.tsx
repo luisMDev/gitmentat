@@ -5,13 +5,14 @@ import type { GraphLayout } from "../graph/lanes.ts";
 import { roleColor, type LanePaint } from "../graph/roleLanes.ts";
 import type { BoundaryReason, DisplayItem, SyncClass } from "../graph/segments.ts";
 import type { RowLines } from "../graph/contributors.ts";
+import type { SquashConnector, SquashOverlay } from "../graph/squash.ts";
 import { mergedBranchName } from "../graph/grouping.ts";
 import type { RefRole } from "../roles.ts";
 import type { ViewportStore } from "../viewport.ts";
 import { fullDate, relativeTime, shortHash } from "../format.ts";
 import { labelText, labelsByCommit, type CommitLabel } from "../model.ts";
 import type { FoldStyle } from "../graphMode.ts";
-import { GraphCell, LANE_WIDTH, ROW_HEIGHT, graphWidth, type CommitMarker } from "./GraphCell.tsx";
+import { GraphCell, LANE_WIDTH, ROW_HEIGHT, graphWidth, laneX, type CommitMarker } from "./GraphCell.tsx";
 import { RefLabel } from "./RefLabel.tsx";
 import { Icon } from "./Icon.tsx";
 import { Button } from "./ui/button.tsx";
@@ -56,6 +57,8 @@ interface Props {
   litLines?: readonly RowLines[];
   /** Contributor filter: branches no active person worked on (labels drawn faint). */
   dimBranch?: (b: Branch) => boolean;
+  /** Squash/rebase-merged branches: dashed edges from their tips to their merge commits. */
+  squash?: SquashOverlay | null;
   markers: ReadonlyMap<string, CommitMarker>;
   rail: readonly RailMark[];
   /** Display row of every loaded commit. */
@@ -100,6 +103,32 @@ function KindTag({ reasons }: { reasons: readonly BoundaryReason[] | undefined }
   return null;
 }
 
+/**
+ * The edge from a squash-merged branch tip to the commit its merge created:
+ * drawn like a merge edge in the branch's lane color, only dashed. It goes
+ * straight along the tip's lane, then curves into the merge commit, and sits
+ * under the rows so nodes are drawn on top of it unchanged.
+ */
+function SquashLink({ c, width, color }: { c: SquashConnector; width: number; color: string }) {
+  const mid = ROW_HEIGHT / 2;
+  const y1 = c.fromRow * ROW_HEIGHT + mid;
+  const y2 = c.toRow * ROW_HEIGHT + mid;
+  const top = Math.min(y1, y2) - 2;
+  const height = Math.abs(y2 - y1) + 4;
+  const x1 = laneX(c.fromCol);
+  const x2 = laneX(c.toCol);
+  const a = y1 - top;
+  const b = y2 - top;
+  const dir = b < a ? -1 : 1;
+  const bend = Math.abs(b - a) > ROW_HEIGHT ? b - dir * ROW_HEIGHT : a;
+  const d = "M" + x1 + " " + a + "V" + bend + "C" + x1 + " " + (bend + b) / 2 + " " + x2 + " " + (bend + b) / 2 + " " + x2 + " " + b;
+  return (
+    <svg className="squash-link" width={width} height={height} style={{ top }} aria-hidden="true">
+      <path d={d} style={{ stroke: color }} />
+    </svg>
+  );
+}
+
 function SyncTag({ cls }: { cls: SyncClass | undefined }) {
   if (cls === "unpushed")
     return (
@@ -118,7 +147,7 @@ function SyncTag({ cls }: { cls: SyncClass | undefined }) {
 
 export function CommitGraph(props: Props) {
   const { snapshot, items, layout, now, focus, onLoadMore, loadingMore, paint, markers, rail, rowIndex, viewport, onFocus } = props;
-  const { grouped, messages, syncClass, owners, runCount, reasons, onToggleRun, onSetAll, allExpanded, fold, dimRow, litLines, dimBranch } = props;
+  const { grouped, messages, syncClass, owners, runCount, reasons, onToggleRun, onSetAll, allExpanded, fold, dimRow, litLines, dimBranch, squash } = props;
   const labels = useMemo(() => labelsByCommit(snapshot), [snapshot]);
   const columns = Math.min(layout.width, MAX_COLUMNS);
   const gw = graphWidth(columns);
@@ -436,6 +465,9 @@ export function CommitGraph(props: Props) {
         style={{ "--graph-w": gw + "px" } as React.CSSProperties}
       >
         <div className="graph-canvas" style={{ height: totalPx }}>
+          {squash?.connectors
+            .filter((c) => c.fromCol < columns && c.toCol < columns && Math.max(c.fromRow, c.toRow) >= first && Math.min(c.fromRow, c.toRow) < last)
+            .map((c) => <SquashLink key={c.merge.branch.key} c={c} width={gw} color={paint.color(c.color)} />)}
           {rows}
         </div>
         {total === 0 ? <p className="graph-empty">This repository has no commits yet.</p> : null}
