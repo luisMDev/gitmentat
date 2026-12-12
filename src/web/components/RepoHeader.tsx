@@ -1,7 +1,8 @@
 /**
  * Repo pane header: the repo name with the key branches inline as small
  * chips, then a toolbar of icon buttons with counts (agents, checks, PRs,
- * branches, contributors, expand, fetch, minimize) and tooltips. On narrow
+ * branches, contributors, expand, fetch, minimize) and tooltips. The PRs and
+ * branches icons open the same drawer, on its PRs or Branches tab. On narrow
  * panes the key branches drop under the name and the optional icons move
  * into the ⋮ menu, so the name keeps its room.
  */
@@ -13,8 +14,10 @@ import {
   CircleAlert,
   Download,
   EllipsisVertical,
+  AlertTriangle,
   ExternalLink as ExternalIcon,
   GitBranch,
+  GitPullRequest,
   Minimize2,
   RefreshCw,
   Trash2,
@@ -24,13 +27,13 @@ import {
 import type { GithubRepoStatus, RepoEntry, RepoSnapshot, RepoSyncState } from "../../shared/types.ts";
 import type { Contributor } from "../graph/contributors.ts";
 import type { KeyRef } from "../roles.ts";
+import type { DrawerTab } from "../prList.ts";
 import type { ViewportStore } from "../viewport.ts";
 import { ago, displayPath, untilTime } from "../format.ts";
 import { cn } from "../lib/utils.ts";
 import { shortName } from "../ownerModel.ts";
 import { ContributorFilter } from "./ContributorFilter.tsx";
 import { ExternalLink } from "./ExternalLink.tsx";
-import { GithubStatusBar } from "./GithubStatusBar.tsx";
 import { KeyRefsStrip } from "./KeyRefsStrip.tsx";
 import { OwnerAvatar } from "./OwnerChip.tsx";
 import { Button } from "./ui/button.tsx";
@@ -61,10 +64,11 @@ export interface RepoHeaderProps {
   filter: string | null;
   toggleFilter: (f: "failing" | "running") => void;
   countLabel: string;
-  branchesOpen: boolean;
+  /** Tab the branches/PRs drawer shows, null while it is closed. */
+  drawer: DrawerTab | null;
   openBranches: () => void;
+  openPrs: () => void;
   openAgents: () => void;
-  showUnmatched: () => void;
   onFetch: () => void;
   onRefreshGithub: () => void;
   onHide: () => void;
@@ -198,14 +202,47 @@ function SignalButton({ s }: { s: Signal }) {
   );
 }
 
+/** Open PR count (or a warning when GitHub polling fails); opens the drawer on its PRs tab. */
+function PrsButton({ m }: { m: M }) {
+  const status = m.github;
+  if (!m.ghOn || !status) return null;
+  const error = status.state === "error";
+  const loading = status.state === "loading" || (!status.lastSuccessAt && status.polling);
+  const label = error ? "GitHub error" : loading ? "GitHub…" : plural(status.openPrCount, "open PR");
+  const open = m.drawer === "prs";
+  return (
+    <Tip
+      tip={
+        <>
+          <span className="font-medium">{label}</span>
+          <span className="opacity-70">{error ? status.error + ". Click for details" : "Click to list the pull requests"}</span>
+        </>
+      }
+    >
+      <button
+        type="button"
+        className={cn("ph-iconbtn", error && "tone-warn", open && "is-on")}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={"Pull requests: " + label}
+        onClick={m.openPrs}
+      >
+        {error ? <AlertTriangle /> : <GitPullRequest />}
+        {error || loading ? null : <span className="tabular-nums">{status.openPrCount}</span>}
+      </button>
+    </Tip>
+  );
+}
+
 function BranchesButton({ m }: { m: M }) {
+  const open = m.drawer === "branches";
   return (
     <Tip tip={<span>Branches {m.countLabel}: show all branches of this repository</span>}>
       <button
         type="button"
-        className={cn("ph-iconbtn", m.branchesOpen && "is-on")}
+        className={cn("ph-iconbtn", open && "is-on")}
         aria-haspopup="dialog"
-        aria-expanded={m.branchesOpen}
+        aria-expanded={open}
         aria-label={"Branches " + m.countLabel}
         onClick={m.openBranches}
       >
@@ -389,7 +426,7 @@ export function RepoHeader(m: RepoHeaderProps) {
         {sig.map((s) => (
           <SignalButton key={s.id} s={s} />
         ))}
-        {m.ghOn && m.github ? <GithubStatusBar status={m.github} onShowUnmatched={m.showUnmatched} onRefresh={m.onRefreshGithub} now={m.now} /> : null}
+        <PrsButton m={m} />
         <span className="ph-sep" />
         <BranchesButton m={m} />
         <span className="ph-optional">

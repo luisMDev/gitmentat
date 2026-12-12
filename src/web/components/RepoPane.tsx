@@ -24,6 +24,10 @@ import { CommitGraph, type FocusRequest, type RailMark } from "./CommitGraph.tsx
 import { cn } from "../lib/utils.ts";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "./ui/sheet.tsx";
 import { RepoHeader, type RepoHeaderProps } from "./RepoHeader.tsx";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs.tsx";
+import { GithubStatusLine, PrFilterBar, PrList } from "./PrList.tsx";
+import { collectPrs, defaultPrFilter, type DrawerTab, type PrFilter } from "../prList.ts";
+import { GitBranch, GitPullRequest } from "lucide-react";
 
 const LOAD_MORE_STEP = 400;
 const EMPTY_REASONS = new Map<string, BoundaryReason[]>();
@@ -58,8 +62,15 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
   const [focus, setFocus] = useState<FocusRequest | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [missingTip, setMissingTip] = useState<string | null>(null);
-  // The branch list lives in a drawer; it starts closed so the graph keeps the whole pane.
-  const [branchesOpen, setBranchesOpen] = useState(false);
+  // The branch and PR lists live in a tabbed drawer; it starts closed so the graph keeps the whole pane.
+  const [drawer, setDrawer] = useState<DrawerTab | null>(null);
+  const [lastTab, setLastTab] = useState<DrawerTab>("branches");
+  // Null until picked: open PRs when there are any, else all of them.
+  const [prFilterPick, setPrFilter] = useState<PrFilter | null>(null);
+  const openDrawer = useCallback((tab: DrawerTab) => {
+    setDrawer(tab);
+    setLastTab(tab);
+  }, []);
   const [hideMerged, setHideMerged] = useState(false);
   const [requestedLimit, setRequestedLimit] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -224,7 +235,7 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
   /** Picking a branch in the drawer closes it so the graph is visible, unless its tip is not loaded (the note says why). */
   const selectBranchFromSheet = (b: Branch) => {
     selectBranch(b);
-    if (closesOnSelect(b.tipHash, rowIndex)) setBranchesOpen(false);
+    if (closesOnSelect(b.tipHash, rowIndex)) setDrawer(null);
   };
 
   const colorOf = (hash: string) => {
@@ -264,6 +275,8 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
   // Only offer filters that would show something (or the active one, so it can be turned off).
   const filters = FILTERS.filter((f) => (f.kind === "agent" || ghOn) && (counts[f.id] > 0 || filter === f.id));
   const mergedCount = branches.length - branches.filter(keepWhenHidingMerged).length;
+  const prs = useMemo(() => (ghOn ? collectPrs(branches, github ?? null) : []), [ghOn, branches, github]);
+  const prFilter = defaultPrFilter(prs, prFilterPick);
   const ghContext = useMemo(() => ({ status: github ?? null, open: setDetail }), [github]);
   const countLabel = branchCountLabel(visibleBranches.length, branches.length, !!filter || hideMerged);
   const missingNote =
@@ -279,7 +292,7 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
     ) : null;
   const toggleFilter = (f: BranchFilter) => {
     setFilter(filter === f ? null : f);
-    setBranchesOpen(true);
+    openDrawer("branches");
   };
 
   const headerProps: RepoHeaderProps | null = snapshot
@@ -295,10 +308,10 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
           filter,
           toggleFilter,
           countLabel,
-          branchesOpen,
-          openBranches: () => setBranchesOpen(true),
+          drawer,
+          openBranches: () => openDrawer("branches"),
+          openPrs: () => openDrawer("prs"),
           openAgents: () => setDetail({ kind: "agents" }),
-          showUnmatched: () => setDetail({ kind: "unmatched" }),
           onFetch: () => void run(api.fetchNow(repo.id)),
           onRefreshGithub: () => void run(api.refreshGithub(repo.id)),
           onHide,
@@ -333,76 +346,96 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
             <p className="px-4 py-6 text-muted-foreground">{sync?.snapshotError ? "" : "Reading repository…"}</p>
           ) : (
             <>
-              {missingNote && !branchesOpen ? <p className="pane-note">{missingNote}</p> : null}
-              <Sheet open={branchesOpen} onOpenChange={setBranchesOpen}>
+              {missingNote && !drawer ? <p className="pane-note">{missingNote}</p> : null}
+              <Sheet open={drawer !== null} onOpenChange={(o) => (o ? openDrawer(lastTab) : setDrawer(null))}>
                 <SheetContent side="right" className="branches-sheet" aria-describedby={undefined}>
-                  <SheetHeader className="branches-sheet-head">
-                    <SheetTitle className="flex min-w-0 items-baseline gap-2">
-                      <span className="truncate">{repo.name}</span>
-                      <span className="shrink-0 text-sm font-normal text-muted-foreground">
-                        {countLabel} branch{branches.length === 1 ? "" : "es"}
-                      </span>
-                    </SheetTitle>
-                    <SheetDescription className="sr-only">Branches of {repo.name}. Pick one to scroll the graph to its tip.</SheetDescription>
-                    {filters.length || mergedCount > 0 ? (
-                      <div className="segmented self-start" role="group" aria-label="Filter branches">
-                        {filters.length ? (
-                          <button type="button" className={cn(!filter && "is-on")} aria-pressed={!filter} onClick={() => setFilter(null)}>
-                            All
-                          </button>
-                        ) : null}
-                        {filters.map((f) => (
-                          <button
-                            key={f.id}
-                            type="button"
-                            title={f.title}
-                            className={cn(f.tone, filter === f.id && "is-on")}
-                            aria-pressed={filter === f.id}
-                            onClick={() => toggleFilter(f.id)}
-                          >
-                            {f.label} <span className="count">{counts[f.id]}</span>
-                          </button>
-                        ))}
-                        {mergedCount > 0 ? (
-                          <button
-                            type="button"
-                            className={cn(hideMerged && "is-on")}
-                            aria-pressed={hideMerged}
-                            onClick={() => setHideMerged(!hideMerged)}
-                            title="Hide branches already merged into the default branch"
-                          >
-                            Hide merged <span className="count">{mergedCount}</span>
-                          </button>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </SheetHeader>
-                  {/* Portaled out of the pane: re-provide the contexts the rows read. */}
-                  <GithubContext.Provider value={ghContext}>
-                    <PersonKeyContext.Provider value={contributors.keyOfPerson}>
-                      <div className="branches-sheet-body">
-                        <BranchList
-                          snapshot={snapshot}
-                          pinned={pinned}
-                          branches={rest}
-                          roleOf={roleOf}
-                          colorOf={colorOf}
-                          onSelect={selectBranchFromSheet}
-                          selectedKey={selectedKey}
-                          dimBranch={lit ? (b) => !lit.branchActive(b) : undefined}
-                        />
-                        {filter && visibleBranches.length === 0 ? (
-                          <p className="branches-note">
-                            No branch matches this filter.{" "}
-                            <button type="button" className="link" onClick={() => setFilter(null)}>
-                              Show all branches
+                  <Tabs value={drawer ?? lastTab} onValueChange={(v) => openDrawer(v as DrawerTab)} className="branches-sheet-tabs">
+                    <SheetHeader className="branches-sheet-head">
+                      <SheetTitle className="flex min-w-0 items-baseline gap-2">
+                        <span className="truncate">{repo.name}</span>
+                        <span className="shrink-0 text-sm font-normal text-muted-foreground">
+                          {drawer === "prs"
+                            ? prs.length + " pull request" + (prs.length === 1 ? "" : "s")
+                            : countLabel + " branch" + (branches.length === 1 ? "" : "es")}
+                        </span>
+                      </SheetTitle>
+                      <SheetDescription className="sr-only">
+                        Branches and pull requests of {repo.name}. Pick a branch to scroll the graph to its tip.
+                      </SheetDescription>
+                      <TabsList className="drawer-tabs" aria-label="Drawer view">
+                        <TabsTrigger value="branches">
+                          <GitBranch /> Branches <span className="count">{countLabel}</span>
+                        </TabsTrigger>
+                        <TabsTrigger value="prs" disabled={!ghOn} title={ghOn ? undefined : "This repository is not on GitHub"}>
+                          <GitPullRequest /> PRs <span className="count">{github?.openPrCount ?? 0}</span>
+                        </TabsTrigger>
+                      </TabsList>
+                      {drawer !== "prs" && (filters.length || mergedCount > 0) ? (
+                        <div className="segmented self-start" role="group" aria-label="Filter branches">
+                          {filters.length ? (
+                            <button type="button" className={cn(!filter && "is-on")} aria-pressed={!filter} onClick={() => setFilter(null)}>
+                              All
                             </button>
-                          </p>
-                        ) : null}
-                        {missingNote ? <p className="branches-note">{missingNote}</p> : null}
-                      </div>
-                    </PersonKeyContext.Provider>
-                  </GithubContext.Provider>
+                          ) : null}
+                          {filters.map((f) => (
+                            <button
+                              key={f.id}
+                              type="button"
+                              title={f.title}
+                              className={cn(f.tone, filter === f.id && "is-on")}
+                              aria-pressed={filter === f.id}
+                              onClick={() => toggleFilter(f.id)}
+                            >
+                              {f.label} <span className="count">{counts[f.id]}</span>
+                            </button>
+                          ))}
+                          {mergedCount > 0 ? (
+                            <button
+                              type="button"
+                              className={cn(hideMerged && "is-on")}
+                              aria-pressed={hideMerged}
+                              onClick={() => setHideMerged(!hideMerged)}
+                              title="Hide branches already merged into the default branch"
+                            >
+                              Hide merged <span className="count">{mergedCount}</span>
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      {drawer === "prs" ? <PrFilterBar rows={prs} filter={prFilter} onFilter={setPrFilter} /> : null}
+                    </SheetHeader>
+                    {/* Portaled out of the pane: re-provide the contexts the rows read. */}
+                    <GithubContext.Provider value={ghContext}>
+                      <PersonKeyContext.Provider value={contributors.keyOfPerson}>
+                        <TabsContent value="branches" className="branches-sheet-body">
+                          <BranchList
+                            snapshot={snapshot}
+                            pinned={pinned}
+                            branches={rest}
+                            roleOf={roleOf}
+                            colorOf={colorOf}
+                            onSelect={selectBranchFromSheet}
+                            selectedKey={selectedKey}
+                            dimBranch={lit ? (b) => !lit.branchActive(b) : undefined}
+                          />
+                          {filter && visibleBranches.length === 0 ? (
+                            <p className="branches-note">
+                              No branch matches this filter.{" "}
+                              <button type="button" className="link" onClick={() => setFilter(null)}>
+                                Show all branches
+                              </button>
+                            </p>
+                          ) : null}
+                          {missingNote ? <p className="branches-note">{missingNote}</p> : null}
+                        </TabsContent>
+                        <TabsContent value="prs" className="branches-sheet-body">
+                          {github ? <GithubStatusLine status={github} now={now} onRefresh={() => void run(api.refreshGithub(repo.id))} /> : null}
+                          <PrList rows={prs} filter={prFilter} onSelectBranch={selectBranchFromSheet} selectedKey={selectedKey} />
+                          {missingNote ? <p className="branches-note">{missingNote}</p> : null}
+                        </TabsContent>
+                      </PersonKeyContext.Provider>
+                    </GithubContext.Provider>
+                  </Tabs>
                 </SheetContent>
               </Sheet>
               <CommitGraph

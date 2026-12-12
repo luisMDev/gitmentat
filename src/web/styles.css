@@ -191,6 +191,222 @@
   container-type: inline-size;
 }
 
+/* The drawer is one Tabs root: header (title, tab switch, filters) above the active list. */
+.branches-sheet-tabs {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 0;
+}
+.branches-sheet-body[data-state="inactive"] {
+  display: none;
+}
+/* Tab switch in the same glass as the segmented filters, a size up. */
+.drawer-tabs.drawer-tabs {
+  height: 30px;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.drawer-tabs [data-slot="tabs-trigger"] {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+  transition: background-color 120ms, color 120ms;
+}
+.drawer-tabs [data-slot="tabs-trigger"]:hover {
+  color: var(--foreground);
+}
+.drawer-tabs [data-slot="tabs-trigger"][data-state="active"] {
+  background: var(--glass-strong);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px oklch(0 0 0 / 0.12), var(--glass-highlight);
+}
+.drawer-tabs [data-slot="tabs-trigger"] svg {
+  width: 14px;
+  height: 14px;
+}
+.drawer-tabs .count {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+
+/* PRs tab ---------------------------------------------------------------------- */
+.pr-status {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 4px 6px;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+.pr-status-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pr-status-line > .truncate {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pr-status-error {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklch, var(--warn) 30%, transparent);
+  background: color-mix(in oklch, var(--warn) 10%, transparent);
+  color: var(--foreground);
+}
+.pr-status-error svg {
+  margin-top: 1px;
+  color: var(--warn);
+}
+.pr-items {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.pr-items-divider {
+  margin: 10px 10px 4px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--muted-foreground);
+}
+.pr-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 9px;
+}
+.pr-item:hover {
+  background: var(--hover);
+}
+.pr-item.is-selected {
+  background: var(--selected);
+}
+.pr-item-body {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 6px 4px 6px 10px;
+  text-align: left;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 9px;
+}
+.pr-item-body:focus-visible,
+.pr-item-open:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.pr-item-state {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+.pr-item-main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.pr-item-title {
+  overflow: hidden;
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pr-item.is-done .pr-item-title {
+  color: var(--muted-foreground);
+}
+.pr-item-num {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.pr-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.pr-item-author,
+.pr-item-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.pr-item-author {
+  flex: 0 0 auto;
+}
+.pr-item-branch {
+  flex: 0 1 auto;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.pr-item-branch.is-missing {
+  opacity: 0.7;
+  font-style: italic;
+}
+.pr-item-bot {
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  background: var(--muted);
+}
+.pr-item-label {
+  flex: 0 0 auto;
+}
+.pr-item-label.is-open {
+  color: var(--ok);
+}
+.pr-item-label.is-merged {
+  color: var(--pr-merged);
+}
+.pr-item-label.is-closed {
+  color: var(--danger);
+}
+.pr-item-review {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.pr-item-review.is-bad {
+  color: var(--danger);
+}
+.pr-item-review.is-warn {
+  color: var(--warn);
+}
+.pr-item-review.is-ok {
+  color: var(--ok);
+}
+.pr-item-open {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 4px;
+  border-radius: 7px;
+  color: var(--muted-foreground);
+}
+.pr-item-open:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+
 .branches-note {
   margin: 6px 8px 2px;
   font-size: 12px;

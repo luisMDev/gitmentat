@@ -245,30 +245,6 @@ function BranchDetail({ repoId, branch, repoUrl, ghOn, now, initialTab }: { repo
   );
 }
 
-function UnmatchedDetail({ status }: { status: GithubRepoStatus }) {
-  const list = status.unmatchedOpenPrs;
-  return (
-    <section className="gh-section">
-      <p className="gh-note">Open pull requests whose head branch is not in this clone (mostly from forks). Only the {list.length} most recently updated of them were read.</p>
-      <ul className="gh-plain">
-        {list.map((p) => (
-          <li key={p.number}>
-            <span className={"gh-state is-" + (p.isDraft ? "draft" : "open")}>{p.isDraft ? "draft" : "open"}</span>
-            {p.checks === "failing" ? <span className="gh-checks is-failing"><Icon name="x" size={9} /></span> : p.checks === "running" ? <span className="gh-checks is-running"><span className="gh-pulse" /></span> : null}
-            <ExtLink href={p.url}>
-              #{p.number} {p.title}
-            </ExtLink>
-            <span className="gh-sub mono">
-              {(p.headOwner ?? "?") + ":" + p.headRef}
-              {p.author ? ", " + p.author.login + (p.author.isBot ? " [bot]" : "") : ""}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 interface Props {
   repoId: string;
   target: GithubDetailTarget;
@@ -283,8 +259,8 @@ interface Props {
 }
 
 /**
- * Side panel inside a pane: one branch's agents and GitHub state, the open PRs
- * with no branch here, or every agent of the repo. Updates live with the snapshot.
+ * Side panel inside a pane: one branch's agents and GitHub state, or every
+ * agent of the repo. Updates live with the snapshot.
  */
 export function GithubDetail({ repoId, target, branches, status, repoUrl, snapshot, now, onClose, onTarget, roleOf }: Props) {
   useEffect(() => {
@@ -299,7 +275,7 @@ export function GithubDetail({ repoId, target, branches, status, repoUrl, snapsh
   const title =
     target.kind === "agents"
       ? "Agents in this repository"
-      : target.kind === "unmatched" ? "Open PRs without a local branch" : branch ? (branch.presence === "remote" ? branch.remotes[0]!.fullName : branch.name) : "Branch is gone";
+      : branch ? (branch.presence === "remote" ? branch.remotes[0]!.fullName : branch.name) : "Branch is gone";
 
   return (
     <aside className="gh-detail glass-float" aria-label="Details">
@@ -318,8 +294,6 @@ export function GithubDetail({ repoId, target, branches, status, repoUrl, snapsh
       <div className="gh-detail-body">
         {target.kind === "agents" ? (
           snapshot ? <RepoAgentsDetail snapshot={snapshot} branches={branches} now={now} onBranch={(b) => onTarget({ kind: "branch", key: b.key })} /> : null
-        ) : target.kind === "unmatched" ? (
-          status ? <UnmatchedDetail status={status} /> : null
         ) : branch ? (
           <BranchDetail key={branch.key + ":" + (target.kind === "branch" ? (target.tab ?? "") : "")} initialTab={target.kind === "branch" ? target.tab : undefined} repoId={repoId} branch={branch} repoUrl={repoUrl} ghOn={!!status && status.state !== "off"} now={now} />
         ) : (
