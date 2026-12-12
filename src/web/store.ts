@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { GithubRepoStatus, Project, RepoEntry, RepoId, RepoSnapshot, RepoSyncState, ServerMessage, Settings } from "../shared/types.ts";
+import { orderById } from "../shared/projects.ts";
 import { wsUrl } from "./serverUrl.ts";
 
 /** Set when the desktop app reports that its server process exited. */
@@ -72,6 +73,14 @@ function apply(msg: ServerMessage): void {
  */
 export function setActiveProjectLocally(id: string): void {
   if (state.projects.some((p) => p.id === id)) setState({ ...state, activeProjectId: id });
+}
+
+/**
+ * Reorders the tabs at once, before the server confirms; its next "repos"
+ * message carries the saved order.
+ */
+export function setProjectOrderLocally(ids: readonly string[]): void {
+  setState({ ...state, projects: orderById(state.projects, ids) });
 }
 
 let retryMs = 500;

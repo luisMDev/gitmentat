@@ -14,6 +14,7 @@ import {
   createProject,
   deleteProject,
   moveProject,
+  reorderProjects,
   ProjectError,
   removeRepoFromProject,
   renameProject,
@@ -141,6 +142,13 @@ async function handleApi(req: Request, url: URL, origin: string | null): Promise
         const newId = newProjectId();
         await hub.updateProjects((s) => createProject(s, newId, body.name));
         return ok(hub.projects.find((p) => p.id === newId), 201);
+      }
+    } else if (id === "order" && !parts[2]) {
+      if (method === "PUT") {
+        const body = await readJson(req);
+        if (!Array.isArray(body.ids)) return ok({ error: "ids must be an array of project ids" }, 400);
+        await hub.updateProjects((s) => reorderProjects(s, body.ids as unknown[]));
+        return ok(hub.projects);
       }
     } else if (!parts[2]) {
       if (method === "PUT") {

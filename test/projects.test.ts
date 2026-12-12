@@ -11,6 +11,8 @@ import {
   loadProjects,
   MIGRATED_PROJECT_NAME,
   moveProject,
+  orderById,
+  reorderProjects,
   nextProjectName,
   ProjectError,
   removeRepoEverywhere,
@@ -134,6 +136,42 @@ describe("project changes", () => {
   });
 });
 
+describe("tab order", () => {
+  const s = {
+    projects: [
+      { id: "a", name: "A", repos: [] },
+      { id: "b", name: "B", repos: [] },
+      { id: "c", name: "C", repos: [] },
+    ],
+    activeId: "b",
+  };
+  const ids = (st: { projects: { id: string }[] }) => st.projects.map((p) => p.id);
+
+  test("reorders to the given ids and keeps the active tab", () => {
+    const next = reorderProjects(s, ["c", "a", "b"]);
+    expect(ids(next)).toEqual(["c", "a", "b"]);
+    expect(next.activeId).toBe("b");
+    expect(ids(s)).toEqual(["a", "b", "c"]);
+  });
+
+  test("ignores unknown ids, duplicates and non-strings", () => {
+    expect(ids(reorderProjects(s, ["x", "c", "c", 7, null, "a", "b"]))).toEqual(["c", "a", "b"]);
+  });
+
+  test("projects missing from a stale order keep their place after the named ones", () => {
+    expect(ids(reorderProjects(s, ["c", "a"]))).toEqual(["c", "a", "b"]);
+    expect(ids(reorderProjects(s, []))).toEqual(["a", "b", "c"]);
+  });
+
+  test("orderById works on the client's project shape", () => {
+    const tabs = [
+      { id: "a", name: "A", repoIds: ["r1"] },
+      { id: "b", name: "B", repoIds: [] },
+    ];
+    expect(orderById(tabs, ["b", "a"])).toEqual([tabs[1]!, tabs[0]!]);
+  });
+});
+
 describe("ConfigStore with projects", () => {
   let dir: string;
   beforeAll(async () => {
@@ -180,6 +218,21 @@ describe("ConfigStore with projects", () => {
     expect(await store.removeRepo(repoIdFor("/r/a"))).toBe(false);
     const reloaded = await ConfigStore.load(path);
     expect(reloaded.projects).toEqual(store.projects);
+  });
+
+  test("a new tab order is saved and survives a reload", async () => {
+    const path = join(dir, "order.json");
+    const store = await ConfigStore.load(path);
+    const first = store.activeProjectId;
+    await store.addRepo("/r/a");
+    await store.updateProjects((s) => createProject(s, "p2", "Second"));
+    await store.updateProjects((s) => createProject(s, "p3", "Third"));
+    await store.updateProjects((s) => reorderProjects(s, ["p3", first, "p2"]));
+    expect(store.projects.map((p) => p.id)).toEqual(["p3", first, "p2"]);
+    const reloaded = await ConfigStore.load(path);
+    expect(reloaded.projects.map((p) => p.name)).toEqual(["Third", "Project 1", "Second"]);
+    expect(reloaded.projects[1]!.repoIds).toEqual([repoIdFor("/r/a")]);
+    expect(reloaded.activeProjectId).toBe("p3");
   });
 });
 

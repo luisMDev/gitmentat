@@ -139,6 +139,29 @@ export function moveProject(state: ProjectsState, id: string, index: number): Pr
   return { ...state, projects };
 }
 
+/**
+ * Puts items in the order of `ids`. Unknown ids and duplicates are ignored;
+ * items `ids` does not name keep their relative order after the named ones,
+ * so a stale client order never drops a project another client just created.
+ */
+export function orderById<T extends { id: string }>(items: readonly T[], ids: readonly unknown[]): T[] {
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const out: T[] = [];
+  for (const id of ids) {
+    if (typeof id !== "string") continue;
+    const item = byId.get(id);
+    if (!item) continue;
+    out.push(item);
+    byId.delete(id);
+  }
+  return [...out, ...byId.values()];
+}
+
+/** Reorders the tabs to `ids` (see `orderById`); the active tab stays the same. */
+export function reorderProjects(state: ProjectsState, ids: readonly unknown[]): ProjectsState {
+  return { ...state, projects: orderById(state.projects, ids) };
+}
+
 /** Appends a repository to a project; a no-op when it is already there. */
 export function addRepoToProject(state: ProjectsState, id: string, path: string): ProjectsState {
   return mapProject(state, id, (p) => (p.repos.includes(path) ? p : { ...p, repos: [...p.repos, path] }));

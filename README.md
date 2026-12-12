@@ -113,8 +113,8 @@ spells out the distro and the Linux path:
 
 ### Adding repositories
 
-The **+** button in the top bar (and the empty tab) adds repositories without
-typing a path:
+*Add repository…* in the open tab's "..." menu (and the empty tab) adds
+repositories to that tab without typing a path:
 
 - **Desktop app**: *Choose a folder…* opens the system folder picker
   (`tauri-plugin-dialog`, several folders at once).
@@ -157,9 +157,10 @@ distro.
 
 Repositories are grouped into project tabs shown at the top of the app. Each
 tab is a name and an ordered list of repositories; a repository may be in
-several tabs. Click a tab to open it, double-click to rename it, and use its
-"..." menu (or right-click) to rename, move or delete it. "+" adds a tab;
-"Add repository" adds to the open tab. An inactive tab shows its repository
+several tabs. Click a tab to open it, drag it sideways to reorder the tabs
+(the order is saved in the config file), double-click to rename it, and use
+its "..." menu (or right-click) to add a repository, rename, move or delete
+it. "+" adds a tab. An inactive tab shows its repository
 count and a dot when one of its repositories has an agent waiting for you
 (amber), failing checks or errors (red), or an agent working (pulsing).
 

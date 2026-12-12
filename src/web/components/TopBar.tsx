@@ -1,10 +1,8 @@
-import { useState } from "react";
-import { Monitor, Moon, Plus, Settings2, Sun } from "lucide-react";
+import { Monitor, Moon, Settings2, Sun } from "lucide-react";
 import type { Project, RepoEntry, Settings } from "../../shared/types.ts";
 import type { ProjectSummary } from "../projectSummary.ts";
 import { Logo } from "./Logo.tsx";
 import { ProjectTabs } from "./ProjectTabs.tsx";
-import { AddRepoPanel, useFolderBrowser } from "./AddRepo.tsx";
 import { api } from "../api.ts";
 import { useTheme, type ThemeChoice } from "../theme.ts";
 import { setClassicGraph, setFoldStyle, setGraphMessages, useGraphView, type FoldStyle } from "../graphMode.ts";
@@ -193,45 +191,6 @@ function SettingsPopover({ settings }: { settings: Settings | null }) {
   );
 }
 
-function AddRepoPopover({ projectId, projectName, others }: { projectId: string | null; projectName: string; others: RepoEntry[] }) {
-  const [open, setOpen] = useState(false);
-  // The folder browser lives outside the popover, which closes when it opens.
-  const browser = useFolderBrowser(projectId);
-  return (
-    <>
-      <Popover open={open} onOpenChange={setOpen}>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <PopoverTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="Add repository">
-                <Plus />
-              </Button>
-            </PopoverTrigger>
-          </TooltipTrigger>
-          <TooltipContent>Add a repository to {projectName}</TooltipContent>
-        </Tooltip>
-        <PopoverContent align="end" className="w-96 gap-3 p-4">
-          <div>
-            <p className="text-sm font-medium">Add a repository to {projectName}</p>
-            <p className="text-xs text-muted-foreground">Pick a git repository, or a folder that holds several; all worktrees of a repository share one graph.</p>
-          </div>
-          <AddRepoPanel
-            autoFocus
-            projectId={projectId}
-            others={others}
-            onAdded={() => setOpen(false)}
-            onBrowse={(req) => {
-              setOpen(false);
-              browser.open(req);
-            }}
-          />
-        </PopoverContent>
-      </Popover>
-      {browser.dialog}
-    </>
-  );
-}
-
 /** Top bar on the page background: logo, the project tabs (centered) and the app-wide controls. */
 export function TopBar({
   allRepos,
@@ -243,8 +202,6 @@ export function TopBar({
   connected,
   serverStopped = false,
 }: Props) {
-  const active = projects.find((p) => p.id === activeProjectId);
-  const others = allRepos.filter((r) => !active?.repoIds.includes(r.id));
   return (
     <header className="relative z-20 mx-3 mt-2 flex flex-col px-1">
       {/* Logo | project tabs (centered) | status and actions */}
@@ -255,7 +212,6 @@ export function TopBar({
         <ProjectTabs projects={projects} activeId={activeProjectId} repos={allRepos} summaries={summaries} onError={onError} />
         <div className="flex items-center justify-end gap-1">
           <ConnectionBadge connected={connected} serverStopped={serverStopped} />
-          <AddRepoPopover projectId={activeProjectId} projectName={active?.name ?? "this tab"} others={others} />
           <SettingsPopover settings={settings} />
         </div>
       </div>

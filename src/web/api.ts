@@ -42,6 +42,8 @@ export const api = {
   createProject: (name?: string) => call<Project>("POST", "/projects", { name }),
   renameProject: (id: string, name: string) => call<Project>("PUT", "/projects/" + id, { name }),
   moveProject: (id: string, index: number) => call<Project>("PUT", "/projects/" + id, { index }),
+  /** Saves the tab order; returns the projects in their new order. */
+  reorderProjects: (ids: string[]) => call<Project[]>("PUT", "/projects/order", { ids }),
   deleteProject: (id: string) => call<{ ok: true }>("DELETE", "/projects/" + id),
   activateProject: (id: string) => call<{ ok: true }>("POST", "/projects/" + id + "/activate"),
   removeRepoFromProject: (projectId: string, repoId: string) => call<{ ok: true }>("DELETE", "/projects/" + projectId + "/repos/" + repoId),
