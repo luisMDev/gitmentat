@@ -193,7 +193,7 @@
   --role-release: oklch(0.78 0.1 150);
   --role-ink: oklch(0.18 0.01 286);
 
-  /* Accent fills: tinted instead of solid on black (see .role-badge, .pill-wait). */
+  /* Accent fills: tinted instead of solid on black (see .role-badge, .ph-iconbtn.tone-wait). */
   --fill-tint: 20%;
   --fill-ink-mix: 0%;
 

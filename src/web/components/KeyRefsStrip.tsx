@@ -68,6 +68,9 @@ interface Props {
   viewport: ViewportStore;
   now: number;
   onSelect: (r: KeyRef) => void;
+  /** Smaller chips without the position against main (header prototypes; the tooltip keeps it). */
+  compact?: boolean;
+  className?: string;
 }
 
 /**
@@ -76,14 +79,14 @@ interface Props {
  * far it is from main, its CI state and whether it is above, in or below the
  * graph's view; clicking scrolls the graph to it.
  */
-export function KeyRefsStrip({ snapshot, refs, rowIndex, viewport, now, onSelect }: Props) {
+export function KeyRefsStrip({ snapshot, refs, rowIndex, viewport, now, onSelect, compact, className }: Props) {
   const visible = useVisibleRows(viewport);
   if (refs.length === 0) return null;
   const defaultName = snapshot.defaultBranch?.name ?? null;
   const times = useMemo(() => new Map(snapshot.commits.map((c) => [c.hash, c.commitTime])), [snapshot.commits]);
   const commitTime = (hash: string) => times.get(hash);
   return (
-    <nav className="keyrefs" aria-label="Key branches and versions">
+    <nav className={cn("keyrefs", compact && "is-compact", className)} aria-label="Key branches and versions">
       {refs.map((r) => {
         const name = keyRefName(r);
         const place = rowPlacement(rowIndex.get(r.hash), visible);

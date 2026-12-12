@@ -4,6 +4,7 @@ import { ago, untilTime } from "../format.ts";
 import { cn } from "../lib/utils.ts";
 import { Button } from "./ui/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover.tsx";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip.tsx";
 
 interface Props {
   status: GithubRepoStatus;
@@ -20,10 +21,10 @@ const ERROR_HINT: Record<string, string> = {
 };
 
 /**
- * The repo's GitHub connection as one pill in the pane header: open PR count,
- * or a warning when polling fails. Freshness, polling schedule, rate limit,
+ * The repo's GitHub connection as one icon button in the pane header: open PR
+ * count, or a warning when polling fails. Freshness, polling schedule, rate limit,
  * PRs without a local branch and the refresh action are in its popover.
- * (Failing/running counts are their own pills next to it, see RepoPane.)
+ * (Failing/running counts are their own buttons next to it, see RepoHeader.)
  */
 export function GithubStatusBar({ status, onShowUnmatched, onRefresh, now }: Props) {
   const rl = status.rateLimit;
@@ -32,16 +33,20 @@ export function GithubStatusBar({ status, onShowUnmatched, onRefresh, now }: Pro
   const label = error ? "GitHub error" : loading ? "GitHub…" : status.openPrCount + " open PR" + (status.openPrCount === 1 ? "" : "s");
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className={cn("pill", error && "pill-warn")}
-          aria-label={"GitHub: " + label}
-        >
-          {error ? <AlertTriangle className="size-3.5" /> : <GitPullRequest className="size-3.5" />}
-          {label}
-        </button>
-      </PopoverTrigger>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <button type="button" className={cn("ph-iconbtn", error && "tone-warn")} aria-label={"GitHub: " + label}>
+              {error ? <AlertTriangle /> : <GitPullRequest />}
+              {error || loading ? null : <span className="tabular-nums">{status.openPrCount}</span>}
+            </button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent className="flex-col items-start">
+          <span className="font-medium">{label}</span>
+          <span className="opacity-70">Click for GitHub status, rate limit and PRs without a branch here</span>
+        </TooltipContent>
+      </Tooltip>
       <PopoverContent align="start" className="w-80 gap-3 p-4">
         <div className="flex items-center gap-2">
           <GitPullRequest className="size-4" />

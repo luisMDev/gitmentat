@@ -55,89 +55,6 @@
   color: var(--ok);
 }
 
-/* Status pills (pane header) ------------------------------------------------ */
-
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 24px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--glass-subtle);
-  color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background-color 120ms, border-color 120ms, color 120ms;
-}
-.pill:hover {
-  color: var(--foreground);
-  background: var(--hover);
-}
-.pill.is-on {
-  outline: 2px solid currentColor;
-  outline-offset: 1px;
-}
-.pill-wait {
-  background: color-mix(in oklch, var(--agent-wait) var(--fill-tint), transparent);
-  border-color: color-mix(in oklch, var(--agent-wait) 35%, transparent);
-  color: color-mix(in oklch, var(--agent-wait-ink) var(--fill-ink-mix), var(--agent-wait));
-  font-weight: 600;
-}
-.pill-wait:hover {
-  background: color-mix(in oklch, var(--agent-wait) calc(var(--fill-tint) + 8%), transparent);
-  color: color-mix(in oklch, var(--agent-wait-ink) var(--fill-ink-mix), var(--agent-wait));
-}
-.pill-bang {
-  display: inline-grid;
-  place-items: center;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: color-mix(in oklch, var(--agent-wait-ink) var(--fill-ink-mix), var(--agent-wait));
-  color: color-mix(in oklch, var(--agent-wait) var(--fill-ink-mix), var(--background));
-  font-size: 10px;
-  font-weight: 800;
-}
-.pill-work {
-  color: var(--agent-work);
-  border-color: color-mix(in oklch, var(--agent-work) 40%, transparent);
-  background: color-mix(in oklch, var(--agent-work) 10%, transparent);
-}
-.pill-work:hover {
-  color: var(--agent-work);
-}
-.pill-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-  animation: pulse-soft 1.6s ease-in-out infinite;
-}
-.pill-fail {
-  color: var(--danger);
-  border-color: color-mix(in oklch, var(--danger) 45%, transparent);
-  background: color-mix(in oklch, var(--danger) 12%, transparent);
-  font-weight: 600;
-}
-.pill-fail:hover {
-  color: var(--danger);
-}
-.pill-run {
-  color: var(--warn);
-  border-color: color-mix(in oklch, var(--warn) 45%, transparent);
-  background: color-mix(in oklch, var(--warn) 10%, transparent);
-}
-.pill-run:hover {
-  color: var(--warn);
-}
-.pill-warn {
-  color: var(--warn);
-  border-color: color-mix(in oklch, var(--warn) 45%, transparent);
-}
-
 @keyframes pulse-soft {
   50% {
     opacity: 0.35;
@@ -195,18 +112,6 @@
   background: var(--hover);
 }
 
-.pane-sub {
-  display: flex;
-  min-width: 0;
-  margin: -6px 0 0;
-  font-size: 12px;
-  color: var(--muted-foreground);
-}
-.pane-sub strong {
-  color: var(--foreground);
-  font-weight: 600;
-}
-
 .pane-error {
   margin: 0;
   padding: 8px 12px;
@@ -219,21 +124,6 @@
 }
 
 /* Branch list ------------------------------------------------------------------ */
-
-/* Pane header trigger: opens the branches drawer. */
-.branches-trigger {
-  gap: 5px;
-}
-/* Narrow panes keep the icon and the count, so the repo name keeps its room. */
-@container (max-width: 640px) {
-  .branches-trigger-label {
-    display: none;
-  }
-}
-.branches-trigger.is-active {
-  color: var(--foreground);
-  background: var(--hover);
-}
 
 /* A short note above the graph (e.g. a branch tip older than the loaded commits). */
 .pane-note {
@@ -1299,7 +1189,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ag-token.is-working,
-  .pill-dot,
+  .ph-pulse,
+  .ph-dot,
   .gh-pulse,
   .gh-detail,
   .sheet-overlay,
@@ -1575,17 +1466,6 @@
 }
 
 /* Grouped commit graph: branch segments ------------------------------------------ */
-
-.graph-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 30px 0 12px;
-  border-bottom: 1px solid var(--border);
-  font-size: 11.5px;
-  color: var(--muted-foreground);
-}
 
 /* Branches only: no message, author or date columns; they show on a
    selected commit and inside an expanded run. */
@@ -1943,4 +1823,188 @@
   border: 1px solid var(--pane-border);
   background: var(--pane-sheen), var(--pane-bg);
   box-shadow: var(--pane-shadow);
+}
+
+
+/* Repo pane header ------------------------------------------------------------------
+   Name and key branches on the left, a toolbar of icon buttons with counts on
+   the right. Narrow panes (container queries on .pane): the key branches drop
+   under the name and the optional icons give way to the ⋮ menu. */
+
+.pane-header {
+  border-bottom: 1px solid var(--border);
+}
+.ph-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 6px;
+  min-width: 0;
+}
+.ph-title {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
+/* The name truncates only when it alone is wider than the space left by the toolbar. */
+.ph-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.ph-gh {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  opacity: 0.7;
+}
+.ph-tag {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.ph-keys {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 0 0 4px;
+}
+.ph-toolbar {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 1px;
+  margin-left: auto;
+}
+.ph-optional {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+.ph-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 14px;
+  margin: 0 4px;
+  background: var(--border);
+}
+.ph-sep:first-child {
+  display: none;
+}
+
+/* Key branches: compact chips; the position against main is in their tooltip. */
+.keyrefs.is-compact {
+  gap: 4px;
+}
+.keyrefs.is-compact .keyref {
+  height: 22px;
+  gap: 4px;
+  padding: 0 5px 0 7px;
+  border-radius: 7px;
+  font-size: 11.5px;
+}
+.keyrefs.is-compact .keyref-vs {
+  display: none;
+}
+
+/* Tones of the status buttons. */
+.tone-wait {
+  --tone: var(--agent-wait);
+}
+.tone-work {
+  --tone: var(--agent-work);
+}
+.tone-fail {
+  --tone: var(--danger);
+}
+.tone-run,
+.tone-warn {
+  --tone: var(--warn);
+}
+.ph-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pulse-soft 1.6s ease-in-out infinite;
+}
+
+/* Icon button with an optional count. */
+.ph-iconbtn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 26px;
+  min-width: 26px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  transition: background-color 120ms, color 120ms;
+}
+.ph-iconbtn svg {
+  width: 14px;
+  height: 14px;
+}
+.ph-iconbtn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--foreground);
+}
+.ph-iconbtn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+.ph-iconbtn.is-on,
+.ph-iconbtn[aria-pressed="true"],
+.ph-iconbtn[data-state="open"] {
+  color: var(--foreground);
+  background: var(--glass-subtle);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.ph-iconbtn[class*="tone-"],
+.ph-iconbtn[class*="tone-"]:hover:not(:disabled) {
+  color: var(--tone);
+}
+.ph-iconbtn.tone-fail {
+  font-weight: 600;
+  background: color-mix(in oklch, var(--tone) 12%, transparent);
+}
+/* Agents waiting: the accent fill (solid in light mode, tinted on black). */
+.ph-iconbtn.tone-wait,
+.ph-iconbtn.tone-wait:hover:not(:disabled) {
+  font-weight: 600;
+  background: color-mix(in oklch, var(--agent-wait) var(--fill-tint), transparent);
+  color: color-mix(in oklch, var(--agent-wait-ink) var(--fill-ink-mix), var(--agent-wait));
+}
+.ph-iconbtn.tone-wait.is-on,
+.ph-iconbtn.tone-fail.is-on,
+.ph-iconbtn.tone-run.is-on {
+  box-shadow: inset 0 0 0 1px var(--tone);
+}
+
+@container (max-width: 560px) {
+  .ph-row > .ph-keys {
+    order: 10;
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+@container (max-width: 420px) {
+  .ph-optional {
+    display: none;
+  }
 }

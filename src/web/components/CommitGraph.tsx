@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronsDownUp, ChevronsUpDown, Minus } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MutableRefObject, type ReactNode } from "react";
+import { Minus } from "lucide-react";
 import type { Branch, Commit, RepoSnapshot } from "../../shared/types.ts";
 import type { GraphLayout } from "../graph/lanes.ts";
 import { roleColor, type LanePaint } from "../graph/roleLanes.ts";
@@ -72,12 +72,12 @@ interface Props {
   syncClass: ReadonlyMap<string, SyncClass>;
   /** Branch each display row belongs to (nearest tip above on its lane). */
   owners: readonly (Branch | null)[];
-  runCount: number;
   /** Why each boundary commit stays visible (grouped graph only). */
   reasons: ReadonlyMap<string, readonly BoundaryReason[]>;
   onToggleRun: (id: string) => void;
   onSetAll: (expanded: boolean) => void;
-  allExpanded: boolean;
+  /** Receives the graph's expand/collapse-all action, which keeps the top row in place (the pane header calls it). */
+  setAllRef?: MutableRefObject<((expanded: boolean) => void) | null>;
   /** How a tip with a folded run shows its commit count. */
   fold: FoldStyle;
 }
@@ -147,7 +147,7 @@ function SyncTag({ cls }: { cls: SyncClass | undefined }) {
 
 export function CommitGraph(props: Props) {
   const { snapshot, items, layout, now, focus, onLoadMore, loadingMore, paint, markers, rail, rowIndex, viewport, onFocus } = props;
-  const { grouped, messages, syncClass, owners, runCount, reasons, onToggleRun, onSetAll, allExpanded, fold, dimRow, litLines, dimBranch, squash } = props;
+  const { grouped, messages, syncClass, owners, reasons, onToggleRun, onSetAll, setAllRef, fold, dimRow, litLines, dimBranch, squash } = props;
   const labels = useMemo(() => labelsByCommit(snapshot), [snapshot]);
   const columns = Math.min(layout.width, MAX_COLUMNS);
   const gw = graphWidth(columns);
@@ -216,6 +216,7 @@ export function CommitGraph(props: Props) {
     if (first) keep(first.kind === "commit" ? first.commit.hash : first.id);
     onSetAll(expanded);
   };
+  if (setAllRef) setAllRef.current = setAll;
 
   const first = Math.max(0, rowAt(scrollTop) - OVERSCAN);
   const last = Math.min(total, rowAt(scrollTop + viewportPx) + 1 + OVERSCAN);
@@ -446,18 +447,6 @@ export function CommitGraph(props: Props) {
 
   return (
     <div className={cn("graph-wrap", grouped && "is-grouped")}>
-      {grouped && runCount > 0 ? (
-        <div className="graph-toolbar">
-          <span>
-            {plural(runCount, "linear run")} grouped · {snapshot.commits.length} commits in {total} rows
-          </span>
-          <span className="flex-1" />
-          <Button variant="ghost" size="xs" onClick={() => setAll(!allExpanded)} aria-pressed={allExpanded}>
-            {allExpanded ? <ChevronsDownUp /> : <ChevronsUpDown />}
-            {allExpanded ? "Collapse all" : "Expand all"}
-          </Button>
-        </div>
-      ) : null}
       <div
         className="graph-scroller"
         ref={scroller}
@@ -490,7 +479,7 @@ export function CommitGraph(props: Props) {
         ) : null}
       </div>
       {total > 0 && rail.length ? (
-        <div className="graph-rail" aria-label="Key refs in the history" style={grouped && runCount > 0 ? { top: 40 } : undefined}>
+        <div className="graph-rail" aria-label="Key refs in the history">
           {rail.map((m) => {
             const row = rowIndex.get(m.hash);
             if (row === undefined) return null;
