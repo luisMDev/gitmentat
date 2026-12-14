@@ -7,6 +7,9 @@ import { BrowseError, browsePlaces, listDirectory, listWsl } from "./fs/browse.t
 import { isValidDistroName } from "../shared/wslPath.ts";
 import { AgentsLayer } from "./agents/layer.ts";
 import { GithubLayer } from "./github/layer.ts";
+import { TimelineLayer } from "./timeline/layer.ts";
+import { TimelineDb } from "./timeline/db.ts";
+import { ClaudeCodeRunner } from "./timeline/claude.ts";
 import { Hub, NotFoundError } from "./hub.ts";
 import { newProjectId } from "./config.ts";
 import {
@@ -97,16 +100,51 @@ const github = new GithubLayer({
 registerAnnotator(github);
 const agents = process.env.GAT_AGENTS === "0" ? null : new AgentsLayer({ republish: (id) => hubRef?.republish(id) });
 if (agents) registerAnnotator(agents);
+const timeline = createTimeline();
+if (timeline) registerAnnotator(timeline);
 const hub = await Hub.create();
 hubRef = hub;
 agents?.start();
+timeline?.start();
+
+/**
+ * The merge timeline (GAT_TIMELINE=0 turns it off). A database that cannot be
+ * opened only turns the timeline off; the rest of the app keeps working.
+ */
+function createTimeline(): TimelineLayer | null {
+  if (process.env.GAT_TIMELINE === "0") return null;
+  try {
+    const db = new TimelineDb();
+    const claude = new ClaudeCodeRunner({
+      bin: process.env.GAT_CLAUDE_BIN || null,
+      model: process.env.GAT_TIMELINE_MODEL || null,
+      disabled: process.env.GAT_TIMELINE_SUMMARIZE === "0",
+    });
+    return new TimelineLayer(db, claude, {
+      broadcast: (msg) => hubRef?.broadcast(msg),
+      language: () => hubRef?.settings.summaryLanguage ?? "en",
+      repoPath: (id) => {
+        try {
+          return hubRef?.repoPath(id) ?? null;
+        } catch {
+          return null;
+        }
+      },
+    });
+  } catch (e) {
+    console.error("[timeline] turned off: " + (e as Error).message);
+    return null;
+  }
+}
 
 async function handleApi(req: Request, url: URL, origin: string | null): Promise<Response> {
   const parts = url.pathname.split("/").filter(Boolean).slice(1); // drop "api"
   const method = req.method;
   const ok = (data: unknown, status = 200) => json(data, status, origin);
 
-  if (parts[0] === "health" && method === "GET") return ok({ ok: true, configPath: hub.configPath });
+  if (parts[0] === "health" && method === "GET") {
+    return ok({ ok: true, configPath: hub.configPath, timeline: timeline ? { db: timeline.db.path, schemaVersion: timeline.db.schemaVersion } : null });
+  }
 
   // Folder browser for "Add repository" (the web UI, and WSL folders in the desktop app).
   if (parts[0] === "fs" && method === "GET") {
@@ -129,6 +167,7 @@ async function handleApi(req: Request, url: URL, origin: string | null): Promise
       const patch: Partial<Settings> = {};
       if (body.fetchIntervalSec !== undefined) patch.fetchIntervalSec = Number(body.fetchIntervalSec);
       if (body.commitLimit !== undefined) patch.commitLimit = Number(body.commitLimit);
+      if (typeof body.summaryLanguage === "string") patch.summaryLanguage = body.summaryLanguage as Settings["summaryLanguage"];
       return ok(await hub.updateSettings(patch));
     }
   }
@@ -218,6 +257,19 @@ async function handleApi(req: Request, url: URL, origin: string | null): Promise
       hub.getSnapshot(id); // 404 for unknown repos
       github.refresh(id);
       return ok({ ok: true }, 202);
+    } else if (parts[2] === "timeline") {
+      hub.getSnapshot(id); // 404 for unknown repos
+      if (!timeline) return ok({ error: "The merge timeline is turned off (GAT_TIMELINE=0)." }, 503);
+      if (!parts[3] && method === "GET") {
+        const branch = url.searchParams.get("branch") ?? undefined;
+        return ok({ status: timeline.status(id), entries: timeline.entries(id, branch) });
+      }
+      if (parts[3] === "entries" && parts[4] && parts[5] === "resummarize" && method === "POST") {
+        const entryId = Number(parts[4]);
+        if (!Number.isInteger(entryId)) return ok({ error: "Bad entry id" }, 400);
+        const entry = timeline.requeue(id, entryId);
+        return entry ? ok(entry, 202) : ok({ error: "Unknown timeline entry" }, 404);
+      }
     } else if (parts[2] === "limit" && method === "PUT") {
       const body = await readJson(req);
       const limit = Math.floor(Number(body.limit));

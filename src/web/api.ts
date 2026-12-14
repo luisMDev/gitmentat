@@ -1,4 +1,4 @@
-import type { ApiError, BrowsePlaces, ChecksSummary, DirListing, Project, RepoEntry, Settings } from "../shared/types.ts";
+import type { ApiError, BrowsePlaces, ChecksSummary, DirListing, Project, RepoEntry, Settings, TimelineEntry, TimelineStatus } from "../shared/types.ts";
 import { apiUrl } from "./serverUrl.ts";
 
 /** A failed API call, with the server's machine-readable reason when it gave one. */
@@ -47,6 +47,10 @@ export const api = {
   deleteProject: (id: string) => call<{ ok: true }>("DELETE", "/projects/" + id),
   activateProject: (id: string) => call<{ ok: true }>("POST", "/projects/" + id + "/activate"),
   removeRepoFromProject: (projectId: string, repoId: string) => call<{ ok: true }>("DELETE", "/projects/" + projectId + "/repos/" + repoId),
+  /** The repo's merge timeline: status and entries of every key branch, newest first. */
+  timeline: (id: string) => call<{ status: TimelineStatus; entries: TimelineEntry[] }>("GET", "/repos/" + id + "/timeline"),
+  /** Puts an entry back in the summarizer queue (retry, or re-summarize in the current language). */
+  resummarize: (id: string, entryId: number) => call<TimelineEntry>("POST", "/repos/" + id + "/timeline/entries/" + entryId + "/resummarize"),
   updateSettings: (patch: Partial<Settings>) => call<Settings>("PUT", "/settings", patch),
   /** Where the folder browser can start (home, drives or "/", WSL distros). */
   browsePlaces: () => call<BrowsePlaces>("GET", "/fs/places"),

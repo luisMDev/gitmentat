@@ -5,7 +5,7 @@
 import type { Branch, ChecksState, GithubRepoStatus, PrAuthor, PrState, ReviewDecision } from "../shared/types.ts";
 
 /** Which tab the repo drawer shows. */
-export type DrawerTab = "branches" | "prs";
+export type DrawerTab = "branches" | "prs" | "timeline";
 
 /** Which pull requests the PRs tab lists. */
 export type PrFilter = "open" | "closed" | "all";

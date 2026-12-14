@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { GithubRepoStatus, Project, RepoEntry, RepoId, RepoSnapshot, RepoSyncState, ServerMessage, Settings } from "../shared/types.ts";
+import type { GithubRepoStatus, Project, RepoEntry, RepoId, RepoSnapshot, RepoSyncState, ServerMessage, Settings, TimelineEntry, TimelineStatus } from "../shared/types.ts";
 import { orderById } from "../shared/projects.ts";
 import { wsUrl } from "./serverUrl.ts";
 
@@ -25,9 +25,17 @@ export interface AppState {
   snapshots: Record<RepoId, RepoSnapshot>;
   sync: Record<RepoId, RepoSyncState>;
   github: Record<RepoId, GithubRepoStatus>;
+  timeline: Record<RepoId, RepoTimeline>;
 }
 
-let state: AppState = { connected: false, everConnected: false, serverExit: null, loaded: false, repos: [], projects: [], activeProjectId: null, settings: null, snapshots: {}, sync: {}, github: {} };
+/** What the client knows of a repo's merge timeline. */
+export interface RepoTimeline {
+  status: TimelineStatus | null;
+  /** By entry id; null until the list was loaded (GET), then kept fresh by "timelineEntry" messages. */
+  entries: Record<number, TimelineEntry> | null;
+}
+
+let state: AppState = { connected: false, everConnected: false, serverExit: null, loaded: false, repos: [], projects: [], activeProjectId: null, settings: null, snapshots: {}, sync: {}, github: {}, timeline: {} };
 const listeners = new Set<() => void>();
 
 function setState(next: AppState): void {
@@ -52,6 +60,7 @@ function apply(msg: ServerMessage): void {
         snapshots: keep(state.snapshots),
         sync: keep(state.sync),
         github: keep(state.github),
+        timeline: keep(state.timeline),
       });
       break;
     }
@@ -64,6 +73,18 @@ function apply(msg: ServerMessage): void {
     case "github":
       setState({ ...state, github: { ...state.github, [msg.repoId]: msg.status } });
       break;
+    case "timeline": {
+      const prev = state.timeline[msg.repoId];
+      setState({ ...state, timeline: { ...state.timeline, [msg.repoId]: { status: msg.status, entries: prev?.entries ?? null } } });
+      break;
+    }
+    case "timelineEntry": {
+      const prev = state.timeline[msg.repoId];
+      // Before the list is loaded the GET brings every entry; nothing to merge into yet.
+      if (!prev?.entries) break;
+      setState({ ...state, timeline: { ...state.timeline, [msg.repoId]: { ...prev, entries: { ...prev.entries, [msg.entry.id]: msg.entry } } } });
+      break;
+    }
   }
 }
 
@@ -81,6 +102,25 @@ export function setActiveProjectLocally(id: string): void {
  */
 export function setProjectOrderLocally(ids: readonly string[]): void {
   setState({ ...state, projects: orderById(state.projects, ids) });
+}
+
+/** Stores a repo's timeline as loaded over HTTP; entries that arrived meanwhile and are newer win. */
+export function setTimelineLoaded(repoId: RepoId, status: TimelineStatus, entries: readonly TimelineEntry[]): void {
+  const prev = state.timeline[repoId]?.entries ?? {};
+  const merged: Record<number, TimelineEntry> = {};
+  for (const e of entries) {
+    const known = prev[e.id];
+    merged[e.id] = known && known.updatedAt > e.updatedAt ? known : e;
+  }
+  for (const e of Object.values(prev)) if (!merged[e.id]) merged[e.id] = e;
+  setState({ ...state, timeline: { ...state.timeline, [repoId]: { status, entries: merged } } });
+}
+
+/** Applies an entry the API returned (e.g. after asking for a re-summary). */
+export function upsertTimelineEntry(entry: TimelineEntry): void {
+  const prev = state.timeline[entry.repoId];
+  if (!prev?.entries) return;
+  setState({ ...state, timeline: { ...state.timeline, [entry.repoId]: { ...prev, entries: { ...prev.entries, [entry.id]: entry } } } });
 }
 
 let retryMs = 500;

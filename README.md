@@ -32,6 +32,10 @@ graph keeps the whole height of the pane.
 Phase 4: a desktop app (Tauri v2) that starts the same server as a sidecar
 and shows the same UI in a native window. See [Desktop app](#desktop-app).
 
+Merge timeline: per repo and key branch (main, dev, staging, release…), what
+got merged and when, with short business-language summaries that a
+background Claude Code session writes. See [Merge timeline](#merge-timeline).
+
 ## Requirements
 
 - bun 1.3+
@@ -80,6 +84,11 @@ Other scripts:
 | `GAT_WSL_EXE` | `wsl.exe` | The `wsl.exe` to run. |
 | `ORCA_CLI_COMMAND` | | Orca CLI path; else `orca` / `orca-ide` on PATH, else `~/.orca/cli/bin/orca`. |
 | `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | `~/.claude`, `~/.codex` | Where the agents' session files are read. |
+| `GAT_TIMELINE` | | `0` turns the merge timeline off. |
+| `GAT_TIMELINE_DB` | next to the config file | Merge timeline database (`timeline.sqlite`). |
+| `GAT_TIMELINE_SUMMARIZE` | | `0`: record entries but never run Claude Code (they stay pending). |
+| `GAT_TIMELINE_MODEL` | Claude Code's default | Model for summaries (`--model`, e.g. `haiku`). |
+| `GAT_CLAUDE_BIN` | found on PATH | Claude Code binary to use (a Linux path for WSL repos). |
 
 The UI also accepts `?server=http://127.0.0.1:4317` in its URL to talk to a
 server on another origin. Only loopback http(s) origins are accepted
@@ -96,7 +105,7 @@ they are http(s) (`src/web/urls.ts`, `ExternalLink`).
 {
   "version": 1,
   "repos": [{ "path": "/home/me/Projects/some-repo" }],
-  "settings": { "fetchIntervalSec": 60, "commitLimit": 400 },
+  "settings": { "fetchIntervalSec": 60, "commitLimit": 400, "summaryLanguage": "en" },
   "projects": [{ "id": "3f9a1c2e", "name": "My repositories", "repos": ["/home/me/Projects/some-repo"] }],
   "activeProjectId": "3f9a1c2e"
 }
@@ -393,13 +402,15 @@ src/web/index.css          Design tokens (light/dark liquid glass theme) and Tai
 | PUT | `/api/repos/:id/limit` | `{ "limit": 800 }` commits to load |
 | POST | `/api/repos/:id/github` | Poll GitHub for this repo now |
 | GET | `/api/repos/:id/github/checks/:sha` | Every check of one commit (the detail panel uses it when the polled list was cut short) |
-| GET/PUT | `/api/settings` | `{ "fetchIntervalSec": 60, "commitLimit": 400 }` |
+| GET | `/api/repos/:id/timeline` | Merge timeline: `{ status, entries }` (every key branch, newest first) |
+| POST | `/api/repos/:id/timeline/entries/:entryId/resummarize` | Retry a failed summary, or rewrite one (e.g. in the new language) |
+| GET/PUT | `/api/settings` | `{ "fetchIntervalSec": 60, "commitLimit": 400, "summaryLanguage": "en" }` |
 | GET | `/api/fs/places` | Where the folder browser starts: `{ platform, roots, wslDistros }` |
 | GET | `/api/fs/list?path=...` | Subfolders of a folder (`path` empty: home; a WSL UNC path lists inside the distro); `hidden=1` includes dot folders. `{ path, parent, isRepo, entries: [{ name, path, isRepo }], truncated }` |
 | GET | `/api/fs/list?wsl=<distro>` | Same, for the home folder of the distro's default user |
 
-WebSocket `/ws` pushes `repos`, `snapshot`, `sync` and `github` messages (see
-`ServerMessage` in `src/shared/types.ts`).
+WebSocket `/ws` pushes `repos`, `snapshot`, `sync`, `github`, `timeline` and
+`timelineEntry` messages (see `ServerMessage` in `src/shared/types.ts`).
 
 ### GitHub layer
 
@@ -513,6 +524,59 @@ parent and keeps its color; extra parents of a merge go to a column already
 waiting for them or to a new column with a new color. Columns are not
 compacted, so a branch keeps its column; freed columns are reused from the left.
 Each row gets the segments for its top half and bottom half, drawn as SVG.
+
+### Merge timeline
+
+The Timeline tab of each pane's drawer (the clock icon in the pane header)
+shows, per key branch, what got merged: a vertical list of cards with the
+date, a title and a 2–3 sentence summary in plain business language, tag
+chips (Feature / Improvement / Fix), the authors, PR numbers, commit count
+and diffstat. Entries that contain a version tag are milestones (flag
+marker). A segmented control switches between the repo's key branches
+(main | dev | staging …, the same role detection as the graph). Clicking a
+card scrolls the graph to the commit the branch moved to.
+
+- **Entries** (`src/server/timeline/layer.ts`, rules in `advances.ts`): one
+  per advance of a key branch. The remote-tracking ref (`origin/dev`) is
+  followed when there is one, else the local branch. When its tip moves from
+  A to B, the entry groups A..B on first-parent history: commits, PRs
+  (numbers, titles and bodies from GitHub through the gh token, else from
+  the commit subjects), authors and diffstat. A force-push (A not an
+  ancestor of B) becomes an entry from the merge base, marked "force-push";
+  a reset backwards adds nothing. The last processed tip per repo and branch
+  is stored, so restarts do not redo work.
+- **Backfill**: the first time a branch is seen, its last 20 advances are
+  reconstructed: reflog tips that lie on first-parent history first, then
+  one first-parent commit (merge or direct push) per advance.
+- **Summaries** (`summarizer.ts`, `prompt.ts`): new entries go into a
+  single-worker queue kept in the database (retries with backoff, 3 minute
+  timeout per run). Each run is headless Claude Code,
+  `claude -p --output-format json --tools "" --no-session-persistence`,
+  with the prompt on stdin: PR titles and bodies, commit messages, diffstat,
+  and a diff excerpt only when there is no PR. The answer must be strict JSON
+  `{ title, summary, tags }` and is validated before it is stored.
+- **Promotions**: when main (or staging) advances by merging dev, the dev
+  entries whose tips the range brings in are linked to the new entry, and
+  Claude condenses their stored summaries ("Shipped to main: …") instead of
+  re-reading the diffs.
+- **Language**: English by default; Settings → "Timeline summaries language"
+  (English / Español). It applies to new summaries; the ↻ button on a card
+  rewrites one (it is highlighted when the card is in another language).
+- **Claude Code runs on the same side as the repository**
+  (`src/server/timeline/claude.ts`): a WSL repo
+  (`\\wsl.localhost\<distro>\...`) runs Claude Code inside that distro
+  (`wsl.exe -d <distro> --cd ~ --exec <claude> -p ...`, found through the
+  distro's login PATH or the usual install places), a Windows repo runs the
+  Windows `claude` (claude.exe, or an npm `.cmd` shim), Linux and macOS the
+  local one. When it is missing on that side, entries stay pending, the tab
+  says so (e.g. "Claude Code not found in Ubuntu (WSL)"), and the queue looks
+  again every 5 minutes. Nothing else in the app is affected.
+- **Storage** (`db.ts`): SQLite through `bun:sqlite` (built into Bun, so it
+  also works in the compiled desktop sidecar), `timeline.sqlite` next to the
+  config file. Tables: `branch_cursors`, `entries` (range, authors, PRs,
+  milestone, status, error, title, summary, tags, language, model),
+  `entry_sources` (promotion links) and `entry_commits`. Migrations are
+  numbered with `PRAGMA user_version`.
 
 ## Extending (phases 2 and 3)
 

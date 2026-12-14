@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
-import { DEFAULT_SETTINGS, MAX_COMMIT_LIMIT, type Project, type RepoEntry, type RepoId, type Settings } from "../shared/types.ts";
+import { DEFAULT_SETTINGS, MAX_COMMIT_LIMIT, SUMMARY_LANGUAGES, type Project, type RepoEntry, type RepoId, type Settings } from "../shared/types.ts";
 import {
   addRepoToProject,
   loadProjects,
@@ -66,6 +66,7 @@ function sanitizeSettings(input: Partial<Settings> | undefined): Settings {
   return {
     fetchIntervalSec: Number.isFinite(fetch) && fetch > 0 ? Math.max(10, fetch) : 0,
     commitLimit: Number.isFinite(limit) ? Math.min(MAX_COMMIT_LIMIT, Math.max(50, limit)) : DEFAULT_SETTINGS.commitLimit,
+    summaryLanguage: SUMMARY_LANGUAGES.some((l) => l.value === s.summaryLanguage) ? s.summaryLanguage : DEFAULT_SETTINGS.summaryLanguage,
   };
 }
 

@@ -170,3 +170,39 @@ async function graphql<T>(query: string, variables: Record<string, unknown>, lab
   }
   return body.data;
 }
+
+/** A pull request associated with a commit (timeline context). */
+export interface CommitPr {
+  number: number;
+  title: string;
+  body: string;
+  baseRef: string;
+  merged: boolean;
+}
+
+/**
+ * Pull requests associated with each commit (the merge commit of a PR, or a
+ * squash/rebase result), keyed by commit oid. One query, one alias per commit.
+ */
+export async function queryCommitPrs(owner: string, name: string, oids: readonly string[]): Promise<Map<string, CommitPr[]>> {
+  const out = new Map<string, CommitPr[]>();
+  const list = oids.filter((o) => /^[0-9a-f]{40}$/.test(o)).slice(0, 40);
+  if (list.length === 0) return out;
+  const fields = list
+    .map(
+      (oid, i) =>
+        `c${i}: object(oid: "${oid}") { ... on Commit { associatedPullRequests(first: 3) { nodes { number title body baseRefName merged } } } }`,
+    )
+    .join("\n");
+  const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${fields} } }`;
+  type Raw = { repository: Record<string, { associatedPullRequests?: { nodes: ({ number: number; title: string; body: string | null; baseRefName: string; merged: boolean } | null)[] } } | null> | null };
+  const data = await graphql<Raw>(query, { owner, name }, owner + "/" + name, (d) => d.repository != null);
+  list.forEach((oid, i) => {
+    const nodes = data.repository?.["c" + i]?.associatedPullRequests?.nodes ?? [];
+    out.set(
+      oid,
+      nodes.filter((n): n is NonNullable<typeof n> => n !== null).map((n) => ({ number: n.number, title: n.title, body: n.body ?? "", baseRef: n.baseRefName, merged: n.merged })),
+    );
+  });
+  return out;
+}

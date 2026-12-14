@@ -1,5 +1,5 @@
 import { Monitor, Moon, Settings2, Sun } from "lucide-react";
-import type { Project, RepoEntry, Settings } from "../../shared/types.ts";
+import { SUMMARY_LANGUAGES, type Project, type RepoEntry, type Settings, type SummaryLanguage } from "../../shared/types.ts";
 import type { ProjectSummary } from "../projectSummary.ts";
 import { Logo } from "./Logo.tsx";
 import { ProjectTabs } from "./ProjectTabs.tsx";
@@ -108,6 +108,28 @@ function SettingsPopover({ settings }: { settings: Settings | null }) {
               ))}
             </SelectContent>
           </Select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <label className="text-xs font-medium text-muted-foreground" htmlFor="gat-summary-language">
+            Timeline summaries language
+          </label>
+          <Select
+            value={settings?.summaryLanguage ?? "en"}
+            onValueChange={(v) => void api.updateSettings({ summaryLanguage: v as SummaryLanguage })}
+            disabled={!settings}
+          >
+            <SelectTrigger id="gat-summary-language" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SUMMARY_LANGUAGES.map((l) => (
+                <SelectItem key={l.value} value={l.value}>
+                  {l.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">Applies to new summaries; re-summarize an entry to rewrite it.</p>
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-xs font-medium text-muted-foreground">Commit graph</span>

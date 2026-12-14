@@ -2,7 +2,9 @@
 //   bun scripts/smoke-sidecar.ts <path to gat-server[.exe]> [repo path]
 // Starts the binary on a free port with a throwaway config, waits for its
 // GAT_READY line, checks /api/health, adds a repository (this checkout by
-// default) and waits for a snapshot with commits. Exits non-zero on failure.
+// default), waits for a snapshot with commits, and checks that the merge
+// timeline's SQLite database works in the compiled binary (summaries off).
+// Exits non-zero on failure.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -23,6 +25,8 @@ const proc = Bun.spawn([bin], {
     GAT_PORT: "0",
     GAT_HOST: "127.0.0.1",
     GAT_AGENTS: "0",
+    // No Claude Code runs in the smoke test; the timeline database still has to work.
+    GAT_TIMELINE_SUMMARIZE: "0",
     GIT_AGENT_TREE_CONFIG: join(tmp, "config.json"),
   },
   stdout: "pipe",
@@ -59,7 +63,9 @@ try {
 
   const health = await fetch(base + "/api/health");
   if (!health.ok) fail("/api/health returned " + health.status);
-  console.log("[smoke] health ok");
+  const healthBody = (await health.json()) as { timeline: { db: string; schemaVersion: number } | null };
+  if (!healthBody.timeline || healthBody.timeline.schemaVersion < 1) fail("timeline database not open: " + JSON.stringify(healthBody.timeline));
+  console.log("[smoke] health ok (timeline db schema v" + healthBody.timeline.schemaVersion + ")");
 
   const added = await fetch(base + "/api/repos", {
     method: "POST",
@@ -81,6 +87,12 @@ try {
     if (res.status !== 503) fail("snapshot returned " + res.status + ": " + (await res.text()));
     await Bun.sleep(250);
   }
+
+  // The timeline endpoint reads the SQLite database.
+  const tl = await fetch(base + "/api/repos/" + encodeURIComponent(id) + "/timeline");
+  if (!tl.ok) fail("/timeline returned " + tl.status + ": " + (await tl.text()));
+  const tlBody = (await tl.json()) as { status: { branches: unknown[] }; entries: unknown[] };
+  console.log("[smoke] timeline ok: " + tlBody.status.branches.length + " key branch(es), " + tlBody.entries.length + " entries");
 } finally {
   clearTimeout(timer);
   proc.kill();

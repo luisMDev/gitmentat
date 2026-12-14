@@ -32,7 +32,17 @@ export interface Settings {
   fetchIntervalSec: number;
   /** Default number of commits loaded per repo. */
   commitLimit: number;
+  /** Language of new merge timeline summaries. */
+  summaryLanguage: SummaryLanguage;
 }
+
+/** Languages the merge timeline summaries can be written in. */
+export type SummaryLanguage = "en" | "es";
+
+export const SUMMARY_LANGUAGES: readonly { value: SummaryLanguage; label: string; prompt: string }[] = [
+  { value: "en", label: "English", prompt: "English" },
+  { value: "es", label: "Español", prompt: "Spanish" },
+];
 
 export interface Commit {
   hash: string;
@@ -435,7 +445,9 @@ export type ServerMessage =
   | { type: "repos"; repos: RepoEntry[]; settings: Settings; projects: Project[]; activeProjectId: string }
   | { type: "snapshot"; repoId: RepoId; snapshot: RepoSnapshot }
   | { type: "sync"; repoId: RepoId; sync: RepoSyncState }
-  | { type: "github"; repoId: RepoId; status: GithubRepoStatus };
+  | { type: "github"; repoId: RepoId; status: GithubRepoStatus }
+  | { type: "timeline"; repoId: RepoId; status: TimelineStatus }
+  | { type: "timelineEntry"; repoId: RepoId; entry: TimelineEntry };
 
 export interface ApiError {
   error: string;
@@ -446,6 +458,7 @@ export interface ApiError {
 export const DEFAULT_SETTINGS: Settings = {
   fetchIntervalSec: 60,
   commitLimit: 400,
+  summaryLanguage: "en",
 };
 
 export const MAX_COMMIT_LIMIT = 20000;
@@ -480,4 +493,99 @@ export interface BrowsePlaces {
   roots: { name: string; path: string }[];
   /** Installed WSL distros; empty unless the server runs on Windows with WSL. */
   wslDistros: string[];
+}
+
+// Merge timeline ---------------------------------------------------------------
+
+export const TIMELINE_TAGS = ["feature", "improvement", "fix"] as const;
+export type TimelineTag = (typeof TIMELINE_TAGS)[number];
+
+/**
+ * - pending: waiting in the summarizer queue (or Claude Code is missing; see `error`).
+ * - running: Claude Code is writing its summary.
+ * - done / failed: the last attempt's outcome.
+ */
+export type TimelineEntryStatus = "pending" | "running" | "done" | "failed";
+
+/** A person in a timeline entry (commit authors). */
+export interface TimelineAuthor {
+  name: string;
+  email: string;
+  commits: number;
+}
+
+export interface TimelinePr {
+  number: number;
+  title: string;
+}
+
+/**
+ * One advance of a key branch: its tip moved from `fromSha` to `toSha`. The
+ * entry covers fromSha..toSha on first-parent history.
+ */
+export interface TimelineEntry {
+  id: number;
+  repoId: RepoId;
+  /** Short branch name ("dev", "main"). */
+  branch: string;
+  /** Null for the oldest backfilled entry when the range starts at the root. */
+  fromSha: string | null;
+  toSha: string;
+  /** Unix seconds: commit time of toSha. */
+  mergedAt: number;
+  authors: TimelineAuthor[];
+  prs: TimelinePr[];
+  /** First-parent commits in the range. */
+  commitCount: number;
+  /** "3 files changed, 20 insertions(+), 4 deletions(-)" or null. */
+  diffstat: string | null;
+  /** Version tags inside the range; a non-empty list makes the entry a milestone. */
+  tags: string[];
+  isMilestone: boolean;
+  /** The branch was force-pushed: fromSha is not an ancestor of toSha. */
+  forced: boolean;
+  /** "live": seen moving; "backfill": reconstructed when the branch was first seen. */
+  origin: "live" | "backfill";
+  status: TimelineEntryStatus;
+  error: string | null;
+  title: string | null;
+  summary: string | null;
+  summaryTags: TimelineTag[];
+  language: SummaryLanguage | null;
+  model: string | null;
+  /** Entries of another key branch this one promotes (e.g. dev entries shipped to main). */
+  sourceEntryIds: number[];
+  /** Branch of the source entries, when there are any. */
+  sourceBranch: string | null;
+  /** Unix ms. */
+  updatedAt: number;
+}
+
+/** A key branch the timeline follows. */
+export interface TimelineBranch {
+  name: string;
+  role: string;
+  /** Ref whose moves are tracked: the remote-tracking ref when there is one, else the local branch. */
+  ref: string;
+  /** Last processed tip. */
+  lastSha: string | null;
+  entryCount: number;
+}
+
+/** Where Claude Code runs for a repo and whether it was found there. */
+export interface TimelineClaudeStatus {
+  side: "linux" | "windows" | "wsl" | "mac";
+  /** "Ubuntu (WSL)", "Windows", "Linux". */
+  label: string;
+  available: boolean | null;
+  /** Shown when not available or turned off. */
+  message: string | null;
+}
+
+export interface TimelineStatus {
+  branches: TimelineBranch[];
+  claude: TimelineClaudeStatus;
+  queue: { pending: number; running: number };
+  /** Last error of the timeline itself (git or database), if any. */
+  error: string | null;
 }

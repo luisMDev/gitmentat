@@ -258,6 +258,9 @@ export function App() {
                       snapshot={state.snapshots[r.id]}
                       sync={state.sync[r.id]}
                       github={state.github[r.id]}
+                      timeline={state.timeline[r.id]}
+                      connected={state.connected}
+                      summaryLanguage={state.settings?.summaryLanguage ?? "en"}
                       now={now}
                       onHide={() => toggle(r.id)}
                       onRemove={() => active && setRemoving({ repo: r, project: active })}

@@ -18,13 +18,14 @@ import {
   ExternalLink as ExternalIcon,
   GitBranch,
   GitPullRequest,
+  History,
   Minimize2,
   RefreshCw,
   Trash2,
   Users,
   X,
 } from "lucide-react";
-import type { GithubRepoStatus, RepoEntry, RepoSnapshot, RepoSyncState } from "../../shared/types.ts";
+import type { GithubRepoStatus, RepoEntry, RepoSnapshot, RepoSyncState, TimelineStatus } from "../../shared/types.ts";
 import type { Contributor } from "../graph/contributors.ts";
 import type { KeyRef } from "../roles.ts";
 import type { DrawerTab } from "../prList.ts";
@@ -68,6 +69,9 @@ export interface RepoHeaderProps {
   drawer: DrawerTab | null;
   openBranches: () => void;
   openPrs: () => void;
+  openTimeline: () => void;
+  /** Merge timeline status (null until the server sent it, or when the timeline is off). */
+  timeline: TimelineStatus | null;
   openAgents: () => void;
   onFetch: () => void;
   onRefreshGithub: () => void;
@@ -229,6 +233,30 @@ function PrsButton({ m }: { m: M }) {
       >
         {error ? <AlertTriangle /> : <GitPullRequest />}
         {error || loading ? null : <span className="tabular-nums">{status.openPrCount}</span>}
+      </button>
+    </Tip>
+  );
+}
+
+/** Opens the drawer on its Timeline tab; spins while Claude Code is summarizing. */
+function TimelineButton({ m }: { m: M }) {
+  const open = m.drawer === "timeline";
+  const t = m.timeline;
+  const busy = t ? t.queue.pending + t.queue.running : 0;
+  const missing = t?.claude.available === false;
+  const label = missing ? "Merge timeline: " + (t?.claude.message ?? "Claude Code not available") : busy ? "Merge timeline: " + busy + " to summarize" : "Merge timeline";
+  return (
+    <Tip tip={<span>{label}</span>}>
+      <button
+        type="button"
+        className={cn("ph-iconbtn", open && "is-on", missing && busy > 0 && "tone-warn")}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={label}
+        onClick={m.openTimeline}
+      >
+        <History className={cn(t && t.queue.running > 0 && "tl-spin")} />
+        {busy ? <span className="tabular-nums">{busy}</span> : null}
       </button>
     </Tip>
   );
@@ -427,6 +455,7 @@ export function RepoHeader(m: RepoHeaderProps) {
           <SignalButton key={s.id} s={s} />
         ))}
         <PrsButton m={m} />
+        <TimelineButton m={m} />
         <span className="ph-sep" />
         <BranchesButton m={m} />
         <span className="ph-optional">

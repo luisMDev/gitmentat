@@ -27,7 +27,10 @@ import { RepoHeader, type RepoHeaderProps } from "./RepoHeader.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs.tsx";
 import { GithubStatusLine, PrFilterBar, PrList } from "./PrList.tsx";
 import { collectPrs, defaultPrFilter, type DrawerTab, type PrFilter } from "../prList.ts";
-import { GitBranch, GitPullRequest } from "lucide-react";
+import { GitBranch, GitPullRequest, History } from "lucide-react";
+import type { RepoTimeline } from "../store.ts";
+import { TimelinePanel, useRepoTimeline } from "./TimelinePanel.tsx";
+import type { TimelineEntry } from "../../shared/types.ts";
 
 const LOAD_MORE_STEP = 400;
 const EMPTY_REASONS = new Map<string, BoundaryReason[]>();
@@ -37,6 +40,10 @@ interface Props {
   snapshot: RepoSnapshot | undefined;
   sync: RepoSyncState | undefined;
   github: GithubRepoStatus | undefined;
+  timeline: RepoTimeline | undefined;
+  /** The WebSocket is open (the timeline reloads after a reconnect). */
+  connected: boolean;
+  summaryLanguage: string;
   now: number;
   /** Minimizes the column to a thin strip. */
   onHide: () => void;
@@ -58,7 +65,7 @@ function matchesBranchFilter(b: Branch, f: BranchFilter): boolean {
   return f === "agents" || f === "waiting" ? matchesAgentFilter(b, f) : matchesFilter(b, f);
 }
 
-export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }: Props) {
+export function RepoPane({ repo, snapshot, sync, github, timeline, connected, summaryLanguage, now, onHide, onRemove }: Props) {
   const [focus, setFocus] = useState<FocusRequest | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [missingTip, setMissingTip] = useState<string | null>(null);
@@ -77,6 +84,7 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
   const [filter, setFilter] = useState<BranchFilter | null>(null);
   const [detail, setDetail] = useState<GithubDetailTarget | null>(null);
   const closeDetail = useCallback(() => setDetail(null), []);
+  const timelineError = useRepoTimeline(repo.id, drawer === "timeline", connected, timeline);
 
   const branches = useMemo(() => (snapshot ? sortBranches(snapshot) : []), [snapshot]);
   const viewport = useMemo(createViewportStore, []);
@@ -252,6 +260,13 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
     }
   };
 
+  /** A timeline card: scroll the graph to the commit the branch moved to, closing the drawer when it is loaded. */
+  const selectTimelineEntry = (e: TimelineEntry) => {
+    setSelectedKey(null);
+    focusHash(e.toSha, e.branch + " @ " + e.toSha.slice(0, 7));
+    if (closesOnSelect(e.toSha, rowIndex)) setDrawer(null);
+  };
+
   const selectKeyRef = (r: KeyRef) => {
     if (r.kind === "branch") selectBranch(r.branch);
     else {
@@ -311,6 +326,8 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
           drawer,
           openBranches: () => openDrawer("branches"),
           openPrs: () => openDrawer("prs"),
+          openTimeline: () => openDrawer("timeline"),
+          timeline: timeline?.status ?? null,
           openAgents: () => setDetail({ kind: "agents" }),
           onFetch: () => void run(api.fetchNow(repo.id)),
           onRefreshGithub: () => void run(api.refreshGithub(repo.id)),
@@ -356,7 +373,9 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
                         <span className="shrink-0 text-sm font-normal text-muted-foreground">
                           {drawer === "prs"
                             ? prs.length + " pull request" + (prs.length === 1 ? "" : "s")
-                            : countLabel + " branch" + (branches.length === 1 ? "" : "es")}
+                            : drawer === "timeline"
+                              ? "merge timeline"
+                              : countLabel + " branch" + (branches.length === 1 ? "" : "es")}
                         </span>
                       </SheetTitle>
                       <SheetDescription className="sr-only">
@@ -369,8 +388,11 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
                         <TabsTrigger value="prs" disabled={!ghOn} title={ghOn ? undefined : "This repository is not on GitHub"}>
                           <GitPullRequest /> PRs <span className="count">{github?.openPrCount ?? 0}</span>
                         </TabsTrigger>
+                        <TabsTrigger value="timeline" title="What got merged into the key branches, summarized by Claude Code">
+                          <History /> Timeline
+                        </TabsTrigger>
                       </TabsList>
-                      {drawer !== "prs" && (filters.length || mergedCount > 0) ? (
+                      {drawer === "branches" && (filters.length || mergedCount > 0) ? (
                         <div className="segmented self-start" role="group" aria-label="Filter branches">
                           {filters.length ? (
                             <button type="button" className={cn(!filter && "is-on")} aria-pressed={!filter} onClick={() => setFilter(null)}>
@@ -432,6 +454,18 @@ export function RepoPane({ repo, snapshot, sync, github, now, onHide, onRemove }
                           {github ? <GithubStatusLine status={github} now={now} onRefresh={() => void run(api.refreshGithub(repo.id))} /> : null}
                           <PrList rows={prs} filter={prFilter} onSelectBranch={selectBranchFromSheet} selectedKey={selectedKey} />
                           {missingNote ? <p className="branches-note">{missingNote}</p> : null}
+                        </TabsContent>
+                        <TabsContent value="timeline" className="branches-sheet-body">
+                          {missingNote ? <p className="branches-note">{missingNote}</p> : null}
+                          <TimelinePanel
+                            repoId={repo.id}
+                            timeline={timeline}
+                            loadError={timelineError}
+                            now={now}
+                            language={summaryLanguage}
+                            onSelect={selectTimelineEntry}
+                            inGraph={(h) => rowIndex.has(h)}
+                          />
                         </TabsContent>
                       </PersonKeyContext.Provider>
                     </GithubContext.Provider>
