@@ -671,9 +671,9 @@ and publishes a GitHub Release marked as latest:
   (`scripts/release-version.ts`, tested in `test/updater.test.ts`). The
   version is written into `tauri.conf.json`, `Cargo.toml` and `package.json`
   in the build only; the repo keeps `0.1.0`. Bump `major.minor` there for a
-  new series (`0.2.0` → `0.2.<run>`, above every `0.1.x`). Releases before
-  this scheme are tagged `v0.1.0-build.<n>` and report `0.1.0`, which every
-  new release is above. Re-running a run whose release was already
+  new series (`0.2.0` → `0.2.<run>`, above every `0.1.x`). Builds made
+  before the updater existed report `0.1.0`, which every release is above
+  (they have no updater, so they are updated by hand once). Re-running a run whose release was already
   published fails on purpose: start a new run instead.
 - **Changelog**: the first-parent commits since the previous non-prerelease
   release. The same list is the `notes` of `latest.json`, which the update
