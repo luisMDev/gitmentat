@@ -9,7 +9,7 @@ import { AgentsLayer } from "./agents/layer.ts";
 import { GithubLayer } from "./github/layer.ts";
 import { TimelineLayer } from "./timeline/layer.ts";
 import { TimelineDb } from "./timeline/db.ts";
-import { ClaudeCodeRunner } from "./timeline/claude.ts";
+import { ClaudeCodeRunner, summaryRunConfig } from "./timeline/claude.ts";
 import { Hub, NotFoundError } from "./hub.ts";
 import { newProjectId } from "./config.ts";
 import {
@@ -117,7 +117,7 @@ function createTimeline(): TimelineLayer | null {
     const db = new TimelineDb();
     const claude = new ClaudeCodeRunner({
       bin: process.env.GAT_CLAUDE_BIN || null,
-      model: process.env.GAT_TIMELINE_MODEL || null,
+      run: summaryRunConfig(),
       disabled: process.env.GAT_TIMELINE_SUMMARIZE === "0",
     });
     return new TimelineLayer(db, claude, {

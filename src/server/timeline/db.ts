@@ -84,6 +84,8 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX entry_commits_by_sha ON entry_commits (sha);
   `,
+  // 2: effort of the summary run, next to its model.
+  `ALTER TABLE entries ADD COLUMN effort TEXT;`,
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS.length;
@@ -147,6 +149,7 @@ interface EntryRow {
   summary_tags: string;
   language: string | null;
   model: string | null;
+  effort: string | null;
   source_branch: string | null;
   updated_at: number;
 }
@@ -367,13 +370,13 @@ export class TimelineDb {
     this.db.query("UPDATE entries SET status = 'running', updated_at = ? WHERE id = ?").run(Date.now(), id);
   }
 
-  markDone(id: number, r: { title: string; summary: string; tags: TimelineTag[]; language: SummaryLanguage; model: string | null }): void {
+  markDone(id: number, r: { title: string; summary: string; tags: TimelineTag[]; language: SummaryLanguage; model: string | null; effort: string | null }): void {
     this.db
       .query(
         `UPDATE entries SET status = 'done', error = NULL, attempts = 0, next_attempt_at = 0, title = ?, summary = ?, summary_tags = ?,
-           language = ?, model = ?, updated_at = ? WHERE id = ?`,
+           language = ?, model = ?, effort = ?, updated_at = ? WHERE id = ?`,
       )
-      .run(r.title, r.summary, JSON.stringify(r.tags), r.language, r.model, Date.now(), id);
+      .run(r.title, r.summary, JSON.stringify(r.tags), r.language, r.model, r.effort, Date.now(), id);
   }
 
   /** A failed attempt: back to pending with a later retry, or failed when out of attempts. */
@@ -434,6 +437,7 @@ export class TimelineDb {
       summaryTags: parseJson<string[]>(row.summary_tags, []).filter((t): t is TimelineTag => (TIMELINE_TAGS as readonly string[]).includes(t)),
       language: (row.language as SummaryLanguage | null) ?? null,
       model: row.model,
+      effort: row.effort ?? null,
       sourceEntryIds: this.sourceIds(row.id),
       sourceBranch: row.source_branch,
       updatedAt: row.updated_at,

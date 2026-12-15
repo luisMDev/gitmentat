@@ -163,7 +163,7 @@ export class Summarizer {
       const prompt = this.promptFor(job, language);
       const result = await this.claude.run(path, prompt, this.opts.timeoutMs);
       const summary = parseSummary(result.text);
-      this.db.markDone(entry.id, { ...summary, language, model: result.model });
+      this.db.markDone(entry.id, { ...summary, language, model: result.model, effort: result.effort ?? null });
     } catch (e) {
       const attempts = job.attempts + 1;
       const delay = this.opts.backoffMs[attempts - 1];

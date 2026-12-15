@@ -53,14 +53,43 @@ export function notFoundMessage(side: ClaudeSide): string {
 export const SUMMARY_SYSTEM_APPEND =
   "You write release notes for a merge timeline. Reply with only the JSON object the request asks for. Write in the language the request names, even when memory files or other instructions ask for a different language.";
 
+/** Model of summary runs unless GAT_TIMELINE_MODEL says otherwise. */
+export const DEFAULT_TIMELINE_MODEL = "claude-opus-5-5";
+/** Effort of summary runs unless GAT_TIMELINE_EFFORT says otherwise. */
+export const DEFAULT_TIMELINE_EFFORT = "medium";
+
+/** Model and effort of summary runs, always passed explicitly so the user's global Claude Code settings do not leak in. */
+export interface SummaryRunConfig {
+  model: string;
+  /** Null: no --effort flag (an older Claude Code that does not know it). */
+  effort: string | null;
+}
+
+/** Resolves the run config from the environment (empty values fall back to the defaults). */
+export function summaryRunConfig(env: Record<string, string | undefined> = process.env): SummaryRunConfig {
+  return {
+    model: env.GAT_TIMELINE_MODEL?.trim() || DEFAULT_TIMELINE_MODEL,
+    effort: env.GAT_TIMELINE_EFFORT?.trim() || DEFAULT_TIMELINE_EFFORT,
+  };
+}
+
 /**
  * Arguments of a summary run. No tools and no MCP servers (everything Claude
  * needs is in the prompt, and it starts faster), no saved session.
  */
-export function claudeArgs(model?: string | null): string[] {
+export function claudeArgs(config: Partial<SummaryRunConfig> = {}): string[] {
+  const model = config.model || DEFAULT_TIMELINE_MODEL;
+  const effort = config.effort === undefined ? DEFAULT_TIMELINE_EFFORT : config.effort;
   const args = ["-p", "--output-format", "json", "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--append-system-prompt", SUMMARY_SYSTEM_APPEND];
-  if (model) args.push("--model", model);
+  args.push("--model", model);
+  if (effort) args.push("--effort", effort);
   return args;
+}
+
+/** True when a failed run says the CLI does not know the --effort flag (an older Claude Code). */
+export function rejectsEffortFlag(r: { stdout: string; stderr: string; exitCode: number | null }): boolean {
+  if (r.exitCode === 0) return false;
+  return /unknown option\W+--effort\b/i.test(r.stderr + "\n" + r.stdout);
 }
 
 /**
@@ -137,6 +166,8 @@ export async function runProcess(cmd: string[], opts: { cwd?: string; input?: st
 export interface ClaudeResult {
   text: string;
   model: string | null;
+  /** Effort the run asked for; null when it ran without --effort. */
+  effort?: string | null;
 }
 
 /** Reads Claude Code's JSON result; throws with a readable message on errors. */
@@ -157,9 +188,25 @@ export function parseClaudeOutput(stdout: string): ClaudeResult {
     throw new Error("Claude Code failed: " + msg.slice(0, 300));
   }
   if (typeof data.result !== "string") throw new Error("Claude Code returned no text");
-  const usage = data.modelUsage && typeof data.modelUsage === "object" ? Object.keys(data.modelUsage as object) : [];
-  const model = typeof data.model === "string" ? data.model : (usage[0] ?? null);
+  const model = typeof data.model === "string" ? data.model : mainModel(data.modelUsage);
   return { text: data.result, model };
+}
+
+/**
+ * The model that wrote the answer, from `modelUsage`. Claude Code also lists
+ * small helper calls there (e.g. Haiku, often first), so the main model is the
+ * one that cost the most, then the one with the most output tokens.
+ */
+function mainModel(modelUsage: unknown): string | null {
+  if (!modelUsage || typeof modelUsage !== "object") return null;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  let best: { name: string; cost: number; out: number } | null = null;
+  for (const [name, raw] of Object.entries(modelUsage as Record<string, unknown>)) {
+    const u = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+    const cur = { name, cost: num(u.costUSD), out: num(u.outputTokens) };
+    if (!best || cur.cost > best.cost || (cur.cost === best.cost && cur.out > best.out)) best = cur;
+  }
+  return best?.name ?? null;
 }
 
 /** Finds and runs Claude Code for repositories; one cached lookup per side. */
@@ -174,12 +221,15 @@ const LOOKUP_TTL_MS = 5 * 60_000;
 
 export class ClaudeCodeRunner implements ClaudeRunner {
   private readonly cache = new Map<string, { at: number; bin: string | null; promise?: Promise<string | null> }>();
+  /** Sides (by claude path) whose Claude Code rejected --effort: later runs there skip the flag. */
+  private readonly noEffort = new Set<string>();
 
   constructor(
     private readonly opts: {
       /** GAT_CLAUDE_BIN: a fixed claude path (for the side the server runs on, or inside WSL). */
       bin?: string | null;
-      model?: string | null;
+      /** GAT_TIMELINE_MODEL / GAT_TIMELINE_EFFORT, resolved with summaryRunConfig(). */
+      run?: SummaryRunConfig;
       /** GAT_TIMELINE_SUMMARIZE=0: summaries off. */
       disabled?: boolean;
       platform?: string;
@@ -188,6 +238,7 @@ export class ClaudeCodeRunner implements ClaudeRunner {
 
   invalidate(): void {
     this.cache.clear();
+    this.noEffort.clear();
   }
 
   async status(repoPath: string): Promise<TimelineClaudeStatus> {
@@ -202,14 +253,29 @@ export class ClaudeCodeRunner implements ClaudeRunner {
     const side = claudeSideFor(repoPath, this.opts.platform);
     const bin = await this.find(side);
     if (!bin) throw new Error(notFoundMessage(side));
-    const inv = claudeInvocation(side, bin, claudeArgs(this.opts.model));
-    const r = await runProcess(inv.cmd, { cwd: inv.cwd, input: prompt, timeoutMs });
+    const config = this.opts.run ?? summaryRunConfig({});
+    const key = sideKey(side) + "|" + bin;
+    let effort = this.noEffort.has(key) ? null : config.effort;
+    let r = await this.exec(side, bin, { model: config.model, effort }, prompt, timeoutMs);
+    if (effort && rejectsEffortFlag(r)) {
+      console.warn(
+        "[timeline] Claude Code in " + sideLabel(side) + " (" + bin + ") does not know --effort; summarizing without it (effort follows its own settings). Update Claude Code there to get effort " + effort + ".",
+      );
+      this.noEffort.add(key);
+      effort = null;
+      r = await this.exec(side, bin, { model: config.model, effort }, prompt, timeoutMs);
+    }
     if (r.timedOut) throw new Error("Claude Code did not answer within " + Math.round(timeoutMs / 1000) + " s");
     if (r.exitCode !== 0 && !r.stdout.trim()) {
       const detail = r.stderr.trim().split("\n").filter(Boolean).slice(-2).join(" / ");
       throw new Error("Claude Code exited with " + r.exitCode + (detail ? ": " + detail.slice(0, 300) : ""));
     }
-    return parseClaudeOutput(r.stdout);
+    return { ...parseClaudeOutput(r.stdout), effort };
+  }
+
+  private exec(side: ClaudeSide, bin: string, config: SummaryRunConfig, prompt: string, timeoutMs: number): Promise<ProcessResult> {
+    const inv = claudeInvocation(side, bin, claudeArgs(config));
+    return runProcess(inv.cmd, { cwd: inv.cwd, input: prompt, timeoutMs });
   }
 
   private async find(side: ClaudeSide): Promise<string | null> {

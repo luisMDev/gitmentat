@@ -2530,6 +2530,13 @@
 .tl-more {
   margin-left: 4px;
 }
+.tl-model {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--muted-foreground);
+  opacity: 0.75;
+  white-space: nowrap;
+}
 .tl-stat {
   display: inline-flex;
   align-items: center;

@@ -553,6 +553,8 @@ export interface TimelineEntry {
   summaryTags: TimelineTag[];
   language: SummaryLanguage | null;
   model: string | null;
+  /** Effort of the summary run ("medium"), null when unknown or the CLI ran without --effort. */
+  effort: string | null;
   /** Entries of another key branch this one promotes (e.g. dev entries shipped to main). */
   sourceEntryIds: number[];
   /** Branch of the source entries, when there are any. */

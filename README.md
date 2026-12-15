@@ -87,7 +87,8 @@ Other scripts:
 | `GAT_TIMELINE` | | `0` turns the merge timeline off. |
 | `GAT_TIMELINE_DB` | next to the config file | Merge timeline database (`timeline.sqlite`). |
 | `GAT_TIMELINE_SUMMARIZE` | | `0`: record entries but never run Claude Code (they stay pending). |
-| `GAT_TIMELINE_MODEL` | Claude Code's default | Model for summaries (`--model`, e.g. `haiku`). |
+| `GAT_TIMELINE_MODEL` | `claude-opus-5-5` | Model for summaries (`--model`, e.g. `sonnet`). Always passed, so the global Claude Code model does not apply. |
+| `GAT_TIMELINE_EFFORT` | `medium` | Effort for summaries (`--effort`: `low`, `medium`, `high`, `xhigh`, `max`). Always passed; dropped with a warning on a Claude Code too old to know the flag. |
 | `GAT_CLAUDE_BIN` | found on PATH | Claude Code binary to use (a Linux path for WSL repos). |
 
 The UI also accepts `?server=http://127.0.0.1:4317` in its URL to talk to a
@@ -551,10 +552,19 @@ card scrolls the graph to the commit the branch moved to.
 - **Summaries** (`summarizer.ts`, `prompt.ts`): new entries go into a
   single-worker queue kept in the database (retries with backoff, 3 minute
   timeout per run). Each run is headless Claude Code,
-  `claude -p --output-format json --tools "" --no-session-persistence`,
-  with the prompt on stdin: PR titles and bodies, commit messages, diffstat,
+  `claude -p --output-format json --tools "" --no-session-persistence
+  --model claude-opus-5-5 --effort medium`, with the prompt on stdin: PR titles and bodies, commit messages, diffstat,
   and a diff excerpt only when there is no PR. The answer must be strict JSON
   `{ title, summary, tags }` and is validated before it is stored.
+- **Model and effort**: Opus at medium effort by default
+  (`GAT_TIMELINE_MODEL` / `GAT_TIMELINE_EFFORT` override them). Both flags are
+  always passed, so the user's global Claude Code settings (model,
+  `effortLevel`) never decide. When the Claude Code on a side is too old to
+  know `--effort` ("unknown option"), the run is retried without it, the
+  server logs a warning, and later runs on that side skip the flag until the
+  next re-check. Each entry stores the model Claude reports and the effort it
+  ran with; the card shows them subtly ("opus-5-5 · medium") with the full
+  name in the tooltip.
 - **Promotions**: when main (or staging) advances by merging dev, the dev
   entries whose tips the range brings in are linked to the new entry, and
   Claude condenses their stored summaries ("Shipped to main: …") instead of
@@ -574,7 +584,7 @@ card scrolls the graph to the commit the branch moved to.
 - **Storage** (`db.ts`): SQLite through `bun:sqlite` (built into Bun, so it
   also works in the compiled desktop sidecar), `timeline.sqlite` next to the
   config file. Tables: `branch_cursors`, `entries` (range, authors, PRs,
-  milestone, status, error, title, summary, tags, language, model),
+  milestone, status, error, title, summary, tags, language, model, effort),
   `entry_sources` (promotion links) and `entry_commits`. Migrations are
   numbered with `PRAGMA user_version`.
 

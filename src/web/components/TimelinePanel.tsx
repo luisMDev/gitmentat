@@ -12,7 +12,7 @@ import { useLocalStorage } from "../hooks.ts";
 import { cn } from "../lib/utils.ts";
 import type { RefRole } from "../roles.ts";
 import { setTimelineLoaded, upsertTimelineEntry, type RepoTimeline } from "../store.ts";
-import { branchEntries, countsByBranch, entryDate, entryPhase, pickBranch, shortDiffstat, TAG_LABEL } from "../timelineModel.ts";
+import { branchEntries, countsByBranch, entryDate, entryPhase, pickBranch, shortDiffstat, summaryModelLabel, TAG_LABEL } from "../timelineModel.ts";
 import { ago, shortHash } from "../format.ts";
 import { OwnerAvatar } from "./OwnerChip.tsx";
 import { RoleBadge } from "./RoleBadge.tsx";
@@ -152,6 +152,7 @@ function TimelineCard({
   const stat = shortDiffstat(e.diffstat);
   const langLabel = SUMMARY_LANGUAGES.find((l) => l.value === e.language)?.label;
   const otherLanguage = phase === "done" && e.language !== null && e.language !== language;
+  const modelLabel = phase === "done" ? summaryModelLabel(e.model, e.effort) : null;
   return (
     <li className={cn("tl-item", e.isMilestone && "is-milestone", "is-" + phase)}>
       <span className="tl-dot" aria-hidden="true">
@@ -190,6 +191,11 @@ function TimelineCard({
           {e.forced ? (
             <span className="tl-forced" title="The branch was force-pushed: this entry covers what the new history adds">
               force-push
+            </span>
+          ) : null}
+          {modelLabel ? (
+            <span className="tl-model" title={modelLabel.title}>
+              {modelLabel.label}
             </span>
           ) : null}
         </div>
@@ -250,7 +256,7 @@ function TimelineCard({
                   ? "Try again"
                   : otherLanguage
                     ? "Written in " + (langLabel ?? e.language) + ". Re-summarize in the current language"
-                    : "Re-summarize" + (e.model ? " (last: " + e.model + ")" : "")
+                    : "Re-summarize" + (modelLabel ? " (last: " + modelLabel.title.replace(/^Summarized with /, "") + ")" : "")
               }
               aria-label={phase === "failed" ? "Retry summary" : "Re-summarize"}
               onClick={(ev) => {

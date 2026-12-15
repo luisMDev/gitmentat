@@ -48,3 +48,16 @@ export function entryPhase(e: TimelineEntry): "done" | "running" | "queued" | "w
   if (e.status === "failed") return "failed";
   return e.error ? "waiting" : "queued";
 }
+
+/**
+ * Short label and tooltip of the model and effort an entry was summarized
+ * with ("opus-5-5 · medium"), or null when the entry has no model recorded.
+ */
+export function summaryModelLabel(model: string | null, effort: string | null): { label: string; title: string } | null {
+  if (!model) return null;
+  const short = model.replace(/^claude-/, "");
+  return {
+    label: effort ? short + " · " + effort : short,
+    title: "Summarized with " + model + (effort ? ", " + effort + " effort" : ""),
+  };
+}

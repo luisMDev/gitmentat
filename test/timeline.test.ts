@@ -15,9 +15,16 @@ import {
   rangeAuthors,
   trackedBranches,
 } from "../src/server/timeline/advances.ts";
+import { Database } from "bun:sqlite";
+import { chmod, writeFile } from "node:fs/promises";
 import {
   claudeArgs,
+  ClaudeCodeRunner,
   claudeInvocation,
+  DEFAULT_TIMELINE_EFFORT,
+  DEFAULT_TIMELINE_MODEL,
+  rejectsEffortFlag,
+  summaryRunConfig,
   claudeSideFor,
   detectionInvocation,
   notFoundMessage,
@@ -27,6 +34,7 @@ import {
   type ClaudeResult,
   type ClaudeRunner,
 } from "../src/server/timeline/claude.ts";
+import { summaryModelLabel } from "../src/web/timelineModel.ts";
 import { SCHEMA_VERSION, TimelineDb, type EntryContext, type NewEntry } from "../src/server/timeline/db.ts";
 import { TimelineLayer } from "../src/server/timeline/layer.ts";
 import { entryPrompt, parseSummary, promotionPrompt } from "../src/server/timeline/prompt.ts";
@@ -163,7 +171,9 @@ describe("Claude Code command builder", () => {
     expect(notFoundMessage({ kind: "wsl", distro: "Ubuntu" })).toStartWith("Claude Code not found in Ubuntu (WSL)");
   });
 
-  test("headless JSON run, no tools, optional model", () => {
+  test("headless JSON run, no tools, Opus at medium effort by default", () => {
+    expect(DEFAULT_TIMELINE_MODEL).toBe("claude-opus-5-5");
+    expect(DEFAULT_TIMELINE_EFFORT).toBe("medium");
     expect(claudeArgs()).toEqual([
       "-p",
       "--output-format",
@@ -174,9 +184,99 @@ describe("Claude Code command builder", () => {
       "--no-session-persistence",
       "--append-system-prompt",
       SUMMARY_SYSTEM_APPEND,
+      "--model",
+      "claude-opus-5-5",
+      "--effort",
+      "medium",
     ]);
     expect(SUMMARY_SYSTEM_APPEND).not.toMatch(/["&|<>^%]/);
-    expect(claudeArgs("haiku").slice(-2)).toEqual(["--model", "haiku"]);
+  });
+
+  test("model and effort overrides, and the no-effort fallback", () => {
+    expect(claudeArgs({ model: "haiku", effort: "low" }).slice(-4)).toEqual(["--model", "haiku", "--effort", "low"]);
+    expect(claudeArgs({ model: "haiku" }).slice(-4)).toEqual(["--model", "haiku", "--effort", "medium"]);
+    const fallback = claudeArgs({ model: "claude-opus-5-5", effort: null });
+    expect(fallback.slice(-2)).toEqual(["--model", "claude-opus-5-5"]);
+    expect(fallback).not.toContain("--effort");
+  });
+
+  test("run config comes from GAT_TIMELINE_MODEL / GAT_TIMELINE_EFFORT, defaults otherwise", () => {
+    expect(summaryRunConfig({})).toEqual({ model: "claude-opus-5-5", effort: "medium" });
+    expect(summaryRunConfig({ GAT_TIMELINE_MODEL: " ", GAT_TIMELINE_EFFORT: "" })).toEqual({ model: "claude-opus-5-5", effort: "medium" });
+    expect(summaryRunConfig({ GAT_TIMELINE_MODEL: "sonnet", GAT_TIMELINE_EFFORT: "high" })).toEqual({ model: "sonnet", effort: "high" });
+  });
+
+  test("recognizes an older CLI rejecting --effort", () => {
+    expect(rejectsEffortFlag({ stdout: "", stderr: "error: unknown option '--effort'\n", exitCode: 1 })).toBe(true);
+    expect(rejectsEffortFlag({ stdout: "", stderr: "error: unknown option '--model'", exitCode: 1 })).toBe(false);
+    expect(rejectsEffortFlag({ stdout: "", stderr: "Not logged in", exitCode: 1 })).toBe(false);
+    expect(rejectsEffortFlag({ stdout: "{}", stderr: "error: unknown option '--effort'", exitCode: 0 })).toBe(false);
+  });
+
+  test("runner retries without --effort when the CLI rejects it, and remembers it", async () => {
+    if (process.platform === "win32") return;
+    const bin = join(tmp, "old-claude.sh");
+    const log = join(tmp, "old-claude.log");
+    // A fake older Claude Code: knows --model, not --effort.
+    await writeFile(
+      bin,
+      `#!/bin/sh
+echo "$*" >> "${log}"
+model=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --effort) echo "error: unknown option '--effort'" >&2; exit 1 ;;
+    --model) model="$2"; shift ;;
+  esac
+  shift
+done
+cat > /dev/null
+printf '{"type":"result","subtype":"success","is_error":false,"result":"ok","model":"%s"}' "$model"
+`,
+    );
+    await chmod(bin, 0o755);
+    const runner = new ClaudeCodeRunner({ bin, platform: "linux", run: { model: "claude-opus-5-5", effort: "medium" } });
+    const warn = console.warn;
+    const warnings: string[] = [];
+    console.warn = (msg: string) => warnings.push(msg);
+    try {
+      const first = await runner.run("/home/me/repo", "prompt", 10_000);
+      expect(first).toEqual({ text: "ok", model: "claude-opus-5-5", effort: null });
+      expect(warnings.length).toBe(1);
+      expect(warnings[0]).toContain("does not know --effort");
+      const second = await runner.run("/home/me/repo", "prompt", 10_000);
+      expect(second.effort).toBeNull();
+      expect(warnings.length).toBe(1);
+    } finally {
+      console.warn = warn;
+    }
+    const calls = (await Bun.file(log).text()).trim().split("\n");
+    expect(calls.length).toBe(3);
+    expect(calls[0]).toContain("--effort medium");
+    expect(calls[1]).not.toContain("--effort");
+    expect(calls[2]).not.toContain("--effort");
+  });
+
+  test("runner passes model and effort to a current CLI", async () => {
+    if (process.platform === "win32") return;
+    const bin = join(tmp, "new-claude.sh");
+    await writeFile(
+      bin,
+      `#!/bin/sh
+cat > /dev/null
+printf '{"type":"result","subtype":"success","is_error":false,"result":"%s","model":"claude-opus-5-5"}' "$*" | sed 's/--append-system-prompt .* --model/--model/'
+`,
+    );
+    await chmod(bin, 0o755);
+    const r = await new ClaudeCodeRunner({ bin, platform: "linux", run: summaryRunConfig({}) }).run("/home/me/repo", "prompt", 10_000);
+    expect(r.effort).toBe("medium");
+    expect(r.text).toEndWith("--model claude-opus-5-5 --effort medium");
+  });
+
+  test("card label shows the model and effort subtly", () => {
+    expect(summaryModelLabel("claude-opus-5-5", "medium")).toEqual({ label: "opus-5-5 · medium", title: "Summarized with claude-opus-5-5, medium effort" });
+    expect(summaryModelLabel("claude-opus-5-5", null)).toEqual({ label: "opus-5-5", title: "Summarized with claude-opus-5-5" });
+    expect(summaryModelLabel(null, "medium")).toBeNull();
   });
 
   test("Linux runs the local binary", () => {
@@ -210,6 +310,22 @@ describe("Claude Code command builder", () => {
     expect(fromList.text).toBe("hi");
     expect(() => parseClaudeOutput(JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true }))).toThrow(/failed/);
     expect(() => parseClaudeOutput("not json")).toThrow(/no JSON/);
+  });
+
+  test("the model is the main one in modelUsage, not a helper listed first", () => {
+    const out = {
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: "{}",
+      modelUsage: {
+        "claude-haiku-5-5": { outputTokens: 26, costUSD: 0.0001 },
+        "claude-opus-5-5": { outputTokens: 8, costUSD: 0.03 },
+      },
+    };
+    expect(parseClaudeOutput(JSON.stringify(out)).model).toBe("claude-opus-5-5");
+    const noCost = { ...out, modelUsage: { a: { outputTokens: 2 }, b: { outputTokens: 9 } } };
+    expect(parseClaudeOutput(JSON.stringify(noCost)).model).toBe("b");
   });
 });
 
@@ -270,6 +386,23 @@ function newEntry(over: Partial<NewEntry> = {}): NewEntry {
 }
 
 describe("TimelineDb", () => {
+  test("migration 2 adds the effort column to an existing v1 database", () => {
+    const path = join(tmp, "db-v1.sqlite");
+    const raw = new Database(path);
+    raw.run("CREATE TABLE entries (id INTEGER PRIMARY KEY AUTOINCREMENT, model TEXT)");
+    raw.run("CREATE TABLE branch_cursors (repo_id TEXT)");
+    raw.run("INSERT INTO entries (model) VALUES ('claude-old')");
+    raw.run("PRAGMA user_version = 1");
+    raw.close();
+    const db = new TimelineDb(path);
+    expect(db.schemaVersion).toBe(SCHEMA_VERSION);
+    expect(SCHEMA_VERSION).toBe(2);
+    db.close();
+    const check = new Database(path);
+    expect(check.query("SELECT model, effort FROM entries").get()).toEqual({ model: "claude-old", effort: null });
+    check.close();
+  });
+
   test("migrates, persists cursors and entries across reopen, dedupes ranges", () => {
     const path = join(tmp, "db1.sqlite");
     const db = new TimelineDb(path);
@@ -280,7 +413,7 @@ describe("TimelineDb", () => {
     expect(a.created && b.created).toBe(true);
     expect(db.insertEntry(newEntry()).created).toBe(false);
     const main = db.insertEntry(newEntry({ branch: "main", fromSha: null, toSha: H(3), commitShas: [H(3)], sourceEntryIds: [a.id, b.id], sourceBranch: "dev" }));
-    db.markDone(a.id, { title: "T", summary: "S", tags: ["fix"], language: "es", model: "m" });
+    db.markDone(a.id, { title: "T", summary: "S", tags: ["fix"], language: "es", model: "m", effort: "medium" });
     db.close();
 
     const again = new TimelineDb(path);
@@ -289,7 +422,7 @@ describe("TimelineDb", () => {
     expect(list.map((e) => e.toSha)).toEqual([H(3), H(2)]);
     expect(list[0]!.isMilestone).toBe(true);
     const done = again.getEntry(a.id)!;
-    expect(done).toMatchObject({ status: "done", title: "T", summaryTags: ["fix"], language: "es", model: "m", prs: [{ number: 3, title: "Login" }] });
+    expect(done).toMatchObject({ status: "done", title: "T", summaryTags: ["fix"], language: "es", model: "m", effort: "medium", prs: [{ number: 3, title: "Login" }] });
     const m = again.getEntry(main.id)!;
     expect(m.fromSha).toBeNull();
     expect(m.sourceEntryIds).toEqual([a.id, b.id]);
