@@ -1,6 +1,9 @@
 import { existsSync } from "node:fs";
 import { join, normalize } from "node:path";
-import { MAX_COMMIT_LIMIT, type Settings } from "../shared/types.ts";
+import { DRAWER_TABS, MAX_COMMIT_LIMIT, type AppStateResponse, type FocusDrawer, type Settings } from "../shared/types.ts";
+import { SelectError } from "../shared/select.ts";
+import { discoveryPath, removeDiscovery, writeDiscovery, type ServerInfo } from "./discovery.ts";
+import pkg from "../../package.json" with { type: "json" };
 import { registerAnnotator } from "./annotations.ts";
 import { InvalidRepoError } from "./git/repoRoot.ts";
 import { BrowseError, browsePlaces, listDirectory, listWsl } from "./fs/browse.ts";
@@ -10,7 +13,7 @@ import { GithubLayer } from "./github/layer.ts";
 import { TimelineLayer } from "./timeline/layer.ts";
 import { TimelineDb } from "./timeline/db.ts";
 import { ClaudeCodeRunner, summaryRunConfig } from "./timeline/claude.ts";
-import { Hub, NotFoundError } from "./hub.ts";
+import { Hub, NotFoundError, NotReadyError } from "./hub.ts";
 import { newProjectId } from "./config.ts";
 import {
   activateProject,
@@ -143,7 +146,49 @@ async function handleApi(req: Request, url: URL, origin: string | null): Promise
   const ok = (data: unknown, status = 200) => json(data, status, origin);
 
   if (parts[0] === "health" && method === "GET") {
-    return ok({ ok: true, configPath: hub.configPath, timeline: timeline ? { db: timeline.db.path, schemaVersion: timeline.db.schemaVersion } : null });
+    return ok({
+      ok: true,
+      app: "gitmentat",
+      version: pkg.version,
+      pid: process.pid,
+      platform: process.platform,
+      configPath: hub.configPath,
+      clients: hub.clientCount,
+      timeline: timeline ? { db: timeline.db.path, schemaVersion: timeline.db.schemaVersion } : null,
+    });
+  }
+
+  // Everything the UI knows, in one call (the CLI's `state` command).
+  if (parts[0] === "state" && !parts[1] && method === "GET") {
+    const body: AppStateResponse = {
+      repos: hub.listRepos(),
+      projects: hub.projects,
+      activeProjectId: hub.activeProjectId,
+      settings: hub.settings,
+      sync: hub.syncStates(),
+      github: github.statuses(),
+      clients: hub.clientCount,
+    };
+    return ok(body);
+  }
+
+  // Points the open windows at a repository, branch or commit (the CLI's `focus` command).
+  if (parts[0] === "focus" && !parts[1] && method === "POST") {
+    const body = await readJson(req);
+    if (typeof body.repoId !== "string" || !body.repoId) return ok({ error: "Body must include a \"repoId\"." }, 400);
+    const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+    const drawer = str(body.drawer);
+    if (drawer !== undefined && !(DRAWER_TABS as readonly string[]).includes(drawer)) {
+      return ok({ error: "drawer must be one of " + DRAWER_TABS.join(", ") }, 400);
+    }
+    const focus = await hub.focus({
+      repoId: body.repoId,
+      projectId: str(body.projectId),
+      branch: str(body.branch),
+      commit: str(body.commit),
+      drawer: (drawer as FocusDrawer | undefined) ?? null,
+    });
+    return ok({ focus, clients: hub.clientCount });
   }
 
   // Folder browser for "Add repository" (the web UI, and WSL folders in the desktop app).
@@ -179,7 +224,12 @@ async function handleApi(req: Request, url: URL, origin: string | null): Promise
       if (method === "POST") {
         const body = await readJson(req);
         const newId = newProjectId();
-        await hub.updateProjects((s) => createProject(s, newId, body.name));
+        // A new tab becomes the active one, unless the caller asks otherwise ("activate": false).
+        const keepActive = body.activate === false;
+        await hub.updateProjects((s) => {
+          const next = createProject(s, newId, body.name);
+          return keepActive ? { ...next, activeId: s.activeId } : next;
+        });
         return ok(hub.projects.find((p) => p.id === newId), 201);
       }
     } else if (id === "order" && !parts[2]) {
@@ -253,6 +303,9 @@ async function handleApi(req: Request, url: URL, origin: string | null): Promise
       } catch (e) {
         return ok({ error: (e as Error).message }, 502);
       }
+    } else if (parts[2] === "github" && !parts[3] && method === "GET") {
+      hub.getSnapshot(id); // 404 for unknown repos
+      return ok(github.statuses()[id] ?? null);
     } else if (parts[2] === "github" && !parts[3] && method === "POST") {
       hub.getSnapshot(id); // 404 for unknown repos
       github.refresh(id);
@@ -315,6 +368,10 @@ const server = Bun.serve({
         if (e instanceof BrowseError) return json({ error: e.message }, e.status, origin);
         if (e instanceof NotFoundError || e instanceof UnknownProjectError) return json({ error: e.message }, 404, origin);
         if (e instanceof ProjectError) return json({ error: e.message }, 400, origin);
+        if (e instanceof NotReadyError) return json({ error: e.message, code: "not_ready" }, 503, origin);
+        if (e instanceof SelectError) {
+          return json({ error: e.message, code: e.kind, candidates: e.candidates }, e.kind === "not_found" ? 404 : 400, origin);
+        }
         console.error("[api]", e);
         return json({ error: (e as Error).message }, 500, origin);
       }
@@ -337,6 +394,29 @@ const server = Bun.serve({
 console.log("[gitmentat] server on http://" + server.hostname + ":" + server.port + " (config: " + hub.configPath + ")");
 // Machine-readable line for a parent process (the desktop app reads it to know the server is up).
 console.log("GAT_READY " + JSON.stringify({ port: server.port }));
+
+// Tell the CLI where this server is (src/server/discovery.ts). GAT_DISCOVERY=0 skips it.
+if (process.env.GAT_DISCOVERY !== "0") {
+  const file = discoveryPath(hub.configPath);
+  const host = server.hostname ?? HOST;
+  const info: ServerInfo = {
+    app: "gitmentat",
+    version: pkg.version,
+    pid: process.pid,
+    host,
+    port: server.port ?? PORT,
+    url: "http://" + (host.includes(":") ? "[" + host + "]" : host) + ":" + server.port,
+    platform: process.platform,
+    configPath: hub.configPath,
+    startedAt: Date.now(),
+  };
+  if (writeDiscovery(file, info)) {
+    process.on("exit", () => removeDiscovery(file, process.pid));
+    for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+      process.on(sig, () => process.exit(0));
+    }
+  }
+}
 
 /**
  * When started by the desktop app, stdin is a pipe owned by the app. It closes

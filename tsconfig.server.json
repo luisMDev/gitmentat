@@ -10,6 +10,8 @@
   },
   "include": [
     "src/server",
+    "src/cli",
+    "src/sidecar.ts",
     "src/shared",
     "scripts",
     "test",

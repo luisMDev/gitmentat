@@ -63,7 +63,8 @@ Other scripts:
 | `bun run typecheck` | Type checks the frontend and the server separately. |
 | `bun run desktop:dev` | Desktop app in development (see [Desktop app](#desktop-app)). |
 | `bun run desktop:build` | Builds the desktop app and its Linux packages. |
-| `bun run build:sidecar` | Compiles the server into one executable for the desktop app. |
+| `bun run build:sidecar` | Compiles the server and the CLI into one executable for the desktop app. |
+| `bun run cli <command>` | The `gitmentat` CLI from this checkout (see [Command line](#command-line-gitmentat-cli)). |
 
 ### Environment variables
 
@@ -73,6 +74,9 @@ Other scripts:
 | `GAT_HOST` | `127.0.0.1` | Server bind address. |
 | `GAT_WEB_PORT` | `5317` | Vite dev server port. |
 | `GIT_AGENT_TREE_CONFIG` | `~/.config/git-agent-tree/config.json` | Config file path. |
+| `GITMENTAT_SERVER_FILE` | `server.json` next to the config | Discovery file the server writes for the CLI. |
+| `GAT_DISCOVERY` | | `0`: do not write the discovery file. |
+| `GITMENTAT_URL` | | CLI only: server URL to use instead of discovering it. |
 | `GAT_ALLOWED_ORIGINS` | | Extra browser origins allowed to call the server (comma separated). |
 | `GAT_ALLOWED_HOSTS` | | Extra Host names accepted besides localhost, 127.0.0.1, [::1] and tauri.localhost (DNS rebinding guard). |
 | `GAT_EXIT_ON_STDIN_EOF` | | `1`: exit when stdin closes (set by the desktop app, so the server never outlives it). |
@@ -97,6 +101,28 @@ server on another origin. Only loopback http(s) origins are accepted
 a crafted link cannot make the UI show another machine's data. Links that come
 from the server (PRs, checks, repos, commits) are rendered as links only when
 they are http(s) (`src/web/urls.ts`, `ExternalLink`).
+
+## Command line (gitmentat CLI)
+
+`gitmentat` controls the running app from a terminal or a coding agent: add
+and remove repositories, manage tabs, read branch, CI, agent, PR and timeline
+state, and point the open window at a repository, branch or commit. Changes
+show up live in the app. Every command takes `--json` and returns meaningful
+exit codes.
+
+```sh
+gitmentat repo add ~/code/api --tab Work --wait
+gitmentat status api
+gitmentat ci --all --failing --json
+gitmentat focus api --branch feat/login
+```
+
+The installed desktop app includes it (Linux: `gitmentat <command>`; Windows:
+`gat-server.exe <command>` in the install folder); from a checkout, `bun run
+cli <command>`. The CLI finds the app through `server.json`, which the server
+writes next to the config file. Full reference, JSON shapes, WSL and Windows
+notes: [docs/cli.md](docs/cli.md). Agent skill:
+[skills/gitmentat/SKILL.md](skills/gitmentat/SKILL.md).
 
 ## Config
 

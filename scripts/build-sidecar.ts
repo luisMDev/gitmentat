@@ -1,4 +1,5 @@
-// Compiles the Bun server into one executable for the desktop app:
+// Compiles the Bun server, together with the gitmentat CLI (src/sidecar.ts
+// picks one by its arguments), into one executable for the desktop app:
 // src-tauri/binaries/gat-server-<rust target triple>[.exe]. Tauri's
 // `externalBin` expects the target-triple suffix and copies the file next to
 // the app binary without it.
@@ -27,7 +28,7 @@ const outfile = join(outDir, "gat-server-" + triple + ext);
 // Bun then fails to move the new one into place with EPERM. Retry a few times.
 const attempts = ext ? 5 : 1;
 for (let attempt = 1; ; attempt++) {
-  const proc = Bun.spawnSync(["bun", "build", "--compile", "--minify", "src/server/index.ts", "--outfile", outfile], {
+  const proc = Bun.spawnSync(["bun", "build", "--compile", "--minify", "src/sidecar.ts", "--outfile", outfile], {
     cwd: root,
     stdout: "inherit",
     stderr: "inherit",

@@ -273,7 +273,44 @@ fn window_state_flags() -> StateFlags {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// Commands of the gitmentat CLI (src/cli/commands.ts). The CLI lives in the
+/// sidecar (`gat-server <command>`); `gitmentat <command>` forwards to it.
+const CLI_COMMANDS: &[&str] = &[
+    "info", "state", "repo", "tab", "status", "ci", "agents", "prs", "timeline", "snapshot",
+    "focus", "settings", "serve", "version", "help", "cli",
+];
+
+/// `gitmentat <command> ...` runs the CLI instead of opening a window, so the
+/// installed app's binary (on PATH from the .deb, or the AppImage) is also
+/// the CLI. `gitmentat cli <command>` is the same, for scripts that want to be
+/// explicit. Unix only: on Windows the app is a GUI program without a
+/// console, so the CLI is `gat-server.exe` next to it (docs/cli.md).
+#[cfg(unix)]
+fn forward_cli_args() {
+    use std::os::unix::process::CommandExt;
+    let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let Some(first) = args.first().and_then(|a| a.to_str()) else {
+        return;
+    };
+    if !CLI_COMMANDS.contains(&first) {
+        return;
+    }
+    let rest = if first == "cli" {
+        &args[1..]
+    } else {
+        &args[..]
+    };
+    let err = match sidecar_path() {
+        Ok(path) => Command::new(path).args(rest).exec(),
+        Err(e) => e,
+    };
+    eprintln!("gitmentat: cannot start the CLI ({SIDECAR_NAME}): {err}");
+    std::process::exit(1);
+}
+
 pub fn run() {
+    #[cfg(unix)]
+    forward_cli_args();
     let sidecar = Arc::new(Sidecar {
         child: Mutex::new(None),
         stdin: Mutex::new(None),

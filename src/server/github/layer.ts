@@ -270,6 +270,13 @@ export class GithubLayer implements BranchAnnotator {
     this.pollers.get(repoId)?.pollSoon(0, "manual");
   }
 
+  /** The repo-level GitHub state of every repository polled (repos not on GitHub show state "off"). */
+  statuses(): Record<RepoId, GithubRepoStatus> {
+    const out: Record<RepoId, GithubRepoStatus> = {};
+    for (const [id, p] of this.pollers) out[id] = p.status;
+    return out;
+  }
+
   initialMessages(): ServerMessage[] {
     return [...this.pollers].map(([repoId, p]) => ({ type: "github", repoId, status: p.status }));
   }

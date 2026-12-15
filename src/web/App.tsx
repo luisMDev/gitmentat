@@ -203,6 +203,13 @@ export function App() {
     return out;
   }, [state.projects, state.snapshots, state.sync]);
 
+  // A focus request (CLI `focus`) for a minimized column restores it so the pane can scroll.
+  const focusRepo = state.focus?.repoId;
+  React.useEffect(() => {
+    if (active && focusRepo && minimized.includes(focusRepo)) setMinimizedMap(toggleMinimized(minimizedMap, active.id, focusRepo));
+    // Only when a new request arrives.
+  }, [state.focus?.nonce]);
+
   // Desktop app only: look for a newer release on startup and every few hours.
   React.useEffect(startUpdateChecks, []);
 
@@ -267,6 +274,7 @@ export function App() {
                       connected={state.connected}
                       summaryLanguage={state.settings?.summaryLanguage ?? "en"}
                       now={now}
+                      focus={state.focus?.repoId === r.id ? state.focus : null}
                       onHide={() => toggle(r.id)}
                       onRemove={() => active && setRemoving({ repo: r, project: active })}
                     />
