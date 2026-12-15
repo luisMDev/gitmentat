@@ -706,9 +706,9 @@ says so.
   is downloaded or installed until the user clicks Update and restart; then
   the card shows the download progress, and the app relaunches on the new
   version (`tauri-plugin-process`; on Windows the installer restarts it).
-  <img src="assets/screenshots/update-notice.png" alt="Update notice" width="32%">
-  <img src="assets/screenshots/update-progress.png" alt="Download progress" width="32%">
-  <img src="assets/screenshots/update-up-to-date.png" alt="Check for updates: You're up to date" width="32%">
+  <img src="assets/updater/notice.png" alt="Update notice" width="32%">
+  <img src="assets/updater/progress.png" alt="Download progress" width="32%">
+  <img src="assets/updater/up-to-date.png" alt="Check for updates: You're up to date" width="32%">
 - **Which installs update themselves**: the NSIS installer (`*-setup.exe`) on
   Windows and the AppImage on Linux. The `.msi` and `.deb` stay
   manual-install: the notice still tells them about a new version, with a
