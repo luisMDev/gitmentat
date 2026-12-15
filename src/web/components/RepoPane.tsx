@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import type { Branch, Commit, GithubRepoStatus, RepoEntry, RepoSnapshot, RepoSyncState } from "../../shared/types.ts";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Branch, Commit, FocusTarget, GithubRepoStatus, RepoEntry, RepoSnapshot, RepoSyncState } from "../../shared/types.ts";
 import { api } from "../api.ts";
 import { computeGraph } from "../graph/lanes.ts";
 import { displayItems, graphNode, rowOfCommit, segmentCommits, type BoundaryReason, type DisplayItem } from "../graph/segments.ts";
@@ -28,7 +28,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs.tsx";
 import { GithubStatusLine, PrFilterBar, PrList } from "./PrList.tsx";
 import { collectPrs, defaultPrFilter, type DrawerTab, type PrFilter } from "../prList.ts";
 import { GitBranch, GitPullRequest, History } from "lucide-react";
-import type { RepoTimeline } from "../store.ts";
+import { clearFocus, type RepoTimeline } from "../store.ts";
 import { TimelinePanel, useRepoTimeline } from "./TimelinePanel.tsx";
 import type { TimelineEntry } from "../../shared/types.ts";
 
@@ -45,6 +45,8 @@ interface Props {
   connected: boolean;
   summaryLanguage: string;
   now: number;
+  /** A focus request (CLI `focus`) for this repo, carried out once. */
+  focus?: FocusTarget | null;
   /** Minimizes the column to a thin strip. */
   onHide: () => void;
   /** Asks to remove the repo from the active project (the caller confirms). */
@@ -65,7 +67,7 @@ function matchesBranchFilter(b: Branch, f: BranchFilter): boolean {
   return f === "agents" || f === "waiting" ? matchesAgentFilter(b, f) : matchesFilter(b, f);
 }
 
-export function RepoPane({ repo, snapshot, sync, github, timeline, connected, summaryLanguage, now, onHide, onRemove }: Props) {
+export function RepoPane({ repo, snapshot, sync, github, timeline, connected, summaryLanguage, now, focus: request, onHide, onRemove }: Props) {
   const [focus, setFocus] = useState<FocusRequest | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [missingTip, setMissingTip] = useState<string | null>(null);
@@ -267,6 +269,26 @@ export function RepoPane({ repo, snapshot, sync, github, timeline, connected, su
     if (closesOnSelect(e.toSha, rowIndex)) setDrawer(null);
   };
 
+  // A focus request from the CLI: open the asked drawer tab, then select the
+  // branch or scroll to the commit. Waits for the snapshot, and runs once.
+  const paneRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!request || !snapshot) return;
+    clearFocus(request.nonce);
+    if (request.drawer) openDrawer(request.drawer);
+    const branch = request.branchKey ? snapshot.branches.find((b) => b.key === request.branchKey) : undefined;
+    if (branch) {
+      selectBranch(branch);
+      if (!request.drawer) setDrawer(null);
+    } else if (request.commit) {
+      setSelectedKey(null);
+      focusHash(request.commit, request.commit.slice(0, 7));
+      if (!request.drawer) setDrawer(null);
+    }
+    paneRef.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    // Only new requests (or the first snapshot after one) matter.
+  }, [request?.nonce, !!snapshot]);
+
   const selectKeyRef = (r: KeyRef) => {
     if (r.kind === "branch") selectBranch(r.branch);
     else {
@@ -347,7 +369,7 @@ export function RepoPane({ repo, snapshot, sync, github, timeline, connected, su
   return (
     <GithubContext.Provider value={ghContext}>
       <PersonKeyContext.Provider value={contributors.keyOfPerson}>
-        <section className="pane" aria-label={repo.name}>
+        <section ref={paneRef} className="pane" aria-label={repo.name}>
           <header className="pane-header">
             {headerProps ? <RepoHeader {...headerProps} /> : <h2 className="ph-name">{repo.name}</h2>}
 

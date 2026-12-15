@@ -1,12 +1,26 @@
 import type { ServerWebSocket } from "bun";
-import type { Project, RepoEntry, RepoId, RepoSnapshot, ServerMessage, Settings } from "../shared/types.ts";
-import type { ProjectsState } from "../shared/projects.ts";
+import type { FocusDrawer, FocusTarget, Project, RepoEntry, RepoId, RepoSnapshot, RepoSyncState, ServerMessage, Settings } from "../shared/types.ts";
+import { activateProject, ProjectError, UnknownProjectError, type ProjectsState } from "../shared/projects.ts";
+import { findBranch, findCommit } from "../shared/select.ts";
 import { annotatorInitialMessages, applyAnnotations, notifyRepoRemoved, notifySnapshot } from "./annotations.ts";
 import { ConfigStore } from "./config.ts";
 import { resolveRepoRoot } from "./git/repoRoot.ts";
 import { RepoWatcher } from "./watcher.ts";
 
 export class NotFoundError extends Error {}
+/** The data asked for is not there yet (first snapshot still building). */
+export class NotReadyError extends Error {}
+
+/** What POST /api/focus asks for; see Hub.focus. */
+export interface FocusRequest {
+  repoId: RepoId;
+  projectId?: string;
+  branch?: string;
+  commit?: string;
+  drawer?: FocusDrawer | null;
+}
+
+let focusNonce = 0;
 
 /** Owns the config, one watcher per tracked repo, and the connected clients. */
 export class Hub {
@@ -35,6 +49,59 @@ export class Hub {
 
   get projects(): Project[] {
     return this.config.projects;
+  }
+
+  get activeProjectId(): string {
+    return this.config.activeProjectId;
+  }
+
+  /** Connected UI windows. */
+  get clientCount(): number {
+    return this.clients.size;
+  }
+
+  /** Fetch and snapshot state of every watched repository. */
+  syncStates(): Record<RepoId, RepoSyncState> {
+    const out: Record<RepoId, RepoSyncState> = {};
+    for (const [id, w] of this.watchers) out[id] = w.sync;
+    return out;
+  }
+
+  /**
+   * Points the open windows at a repository: switches to a tab that holds it
+   * (the named one, else the active one when it holds it, else the first that
+   * does), then tells the clients which branch or commit to scroll to.
+   * Branch and commit are resolved against the current snapshot, so a typo
+   * fails here instead of silently doing nothing in the window.
+   */
+  async focus(req: FocusRequest): Promise<FocusTarget> {
+    this.repoPath(req.repoId);
+    const projects = this.config.projects;
+    let project: Project | undefined;
+    if (req.projectId) {
+      project = projects.find((p) => p.id === req.projectId);
+      if (!project) throw new UnknownProjectError(req.projectId);
+      if (!project.repoIds.includes(req.repoId)) throw new ProjectError("The repository is not in the tab \"" + project.name + "\".");
+    } else {
+      const active = projects.find((p) => p.id === this.config.activeProjectId);
+      project = active?.repoIds.includes(req.repoId) ? active : projects.find((p) => p.repoIds.includes(req.repoId));
+    }
+    if (!project) throw new NotFoundError("No tab holds repository " + req.repoId);
+    let branchKey: string | null = null;
+    let commit: string | null = null;
+    if (req.branch || req.commit) {
+      const snap = this.getSnapshot(req.repoId);
+      if (!snap) throw new NotReadyError("The repository's first snapshot is not ready yet; try again in a moment.");
+      if (req.branch) branchKey = findBranch(snap, req.branch).key;
+      else if (req.commit) commit = findCommit(snap, req.commit);
+    }
+    if (project.id !== this.config.activeProjectId) {
+      const id = project.id;
+      await this.updateProjects((s) => activateProject(s, id));
+    }
+    const target: FocusTarget = { repoId: req.repoId, projectId: project.id, branchKey, commit, drawer: req.drawer ?? null, nonce: Date.now() * 1000 + (focusNonce++ % 1000) };
+    this.broadcast({ type: "focus", focus: target });
+    return target;
   }
 
   /** Adds a repository to a project (the active one by default) and starts watching it. */

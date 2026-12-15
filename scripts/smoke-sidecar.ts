@@ -3,7 +3,9 @@
 // Starts the binary on a free port with a throwaway config, waits for its
 // GAT_READY line, checks /api/health, adds a repository (this checkout by
 // default), waits for a snapshot with commits, and checks that the merge
-// timeline's SQLite database works in the compiled binary (summaries off).
+// timeline's SQLite database works in the compiled binary (summaries off),
+// then runs the same binary as the gitmentat CLI against it: discovery
+// through server.json, tabs, repositories, status and exit codes.
 // Exits non-zero on failure.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -93,6 +95,32 @@ try {
   if (!tl.ok) fail("/timeline returned " + tl.status + ": " + (await tl.text()));
   const tlBody = (await tl.json()) as { status: { branches: unknown[] }; entries: unknown[] };
   console.log("[smoke] timeline ok: " + tlBody.status.branches.length + " key branch(es), " + tlBody.entries.length + " entries");
+
+  // The CLI inside the same binary. It finds the server through the discovery
+  // file next to the config (no --url), like it finds the desktop app.
+  const cliEnv = { ...process.env, GIT_AGENT_TREE_CONFIG: join(tmp, "config.json"), GITMENTAT_URL: "" };
+  const cli = (...args: string[]) => {
+    const r = Bun.spawnSync([bin, ...args, "--json"], { env: cliEnv, stdout: "pipe", stderr: "pipe" });
+    const out = r.stdout.toString();
+    let data: unknown = null;
+    try {
+      data = JSON.parse(out);
+    } catch {
+      fail("gitmentat " + args.join(" ") + " printed no JSON (exit " + r.exitCode + "): " + out + r.stderr.toString());
+    }
+    return { code: r.exitCode, data: data as Record<string, any> };
+  };
+  const info = cli("info");
+  if (info.code !== 0 || info.data.source !== "file" || info.data.url !== base) fail("cli info: " + JSON.stringify(info));
+  const tab = cli("tab", "add", "Smoke");
+  if (tab.code !== 0 || tab.data.tab?.name !== "Smoke") fail("cli tab add: " + JSON.stringify(tab));
+  const addedCli = cli("repo", "add", repo, "--tab", "Smoke");
+  if (addedCli.code !== 0 || addedCli.data.repo?.id !== id) fail("cli repo add: " + JSON.stringify(addedCli));
+  const status = cli("status", id);
+  if (status.code !== 0 || !status.data.repos?.[0]?.branches?.length) fail("cli status: " + JSON.stringify(status).slice(0, 500));
+  const missing = cli("status", "no-such-repo");
+  if (missing.code !== 4 || missing.data.error?.code !== "repo_not_found") fail("cli exit code for an unknown repo: " + JSON.stringify(missing));
+  console.log("[smoke] cli ok: info, tab add, repo add, status, exit codes");
 } finally {
   clearTimeout(timer);
   proc.kill();

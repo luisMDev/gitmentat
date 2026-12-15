@@ -3,7 +3,11 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "gitmentat": "src/cli/main.ts"
+  },
   "scripts": {
+    "cli": "bun src/cli/main.ts",
     "dev": "bun scripts/dev.ts",
     "dev:server": "bun --watch src/server/index.ts",
     "dev:web": "vite",
