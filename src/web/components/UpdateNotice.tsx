@@ -39,14 +39,15 @@ export function UpdateNotice() {
       </div>
 
       {notes.lines.length ? (
-        <ul className="ml-8 flex list-disc flex-col gap-0.5 pl-4 text-xs text-muted-foreground marker:text-muted-foreground/60">
+        <ul className="ml-8 flex flex-col gap-0.5 text-xs text-muted-foreground">
           {notes.lines.map((line, i) => (
-            <li key={i} className="truncate" title={line}>
-              {line}
+            <li key={i} className="flex min-w-0 items-baseline gap-2" title={line}>
+              <span className="size-1 shrink-0 translate-y-[-2px] rounded-full bg-muted-foreground/60" aria-hidden />
+              <span className="truncate">{line}</span>
             </li>
           ))}
           {notes.more ? (
-            <li className="list-none -ml-4">
+            <li className="mt-0.5">
               <ExternalLink href={releaseUrl(available.version)} className="text-primary hover:underline">
                 and {notes.more} more in the release notes
               </ExternalLink>

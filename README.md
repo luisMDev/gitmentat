@@ -660,15 +660,24 @@ and publishes a GitHub Release marked as latest:
 
 | Platform | Files |
 | --- | --- |
-| Windows | `GitMentat_<version>-build.<n>_x64-setup.exe` (NSIS, per-user install), `..._x64_en-US.msi` |
-| Linux | `GitMentat_<version>-build.<n>_amd64.AppImage`, `..._amd64.deb` |
-| Both | `SHA256SUMS.txt` |
+| Windows | `GitMentat_<version>_x64-setup.exe` (NSIS, per-user install, updates itself) + `.sig`, `..._x64_en-US.msi` |
+| Linux | `GitMentat_<version>_amd64.AppImage` (updates itself) + `.sig`, `..._amd64.deb` |
+| Both | `latest.json` (updater manifest), `SHA256SUMS.txt` |
 
-- **Tags**: `v<version>-build.<run number>` (e.g. `v0.1.0-build.12`). The
-  version comes from `src-tauri/tauri.conf.json`; the run number only grows,
-  so tags never collide. Bump the version there for a new version line.
+- **Versions and tags**: `<major>.<minor>.<run number>`, tagged
+  `v<version>` (e.g. `0.1.57`, `v0.1.57`). `major.minor` come from
+  `src-tauri/tauri.conf.json`; the workflow run number only grows, so every
+  release is a strictly greater semver, which the in-app updater compares
+  (`scripts/release-version.ts`, tested in `test/updater.test.ts`). The
+  version is written into `tauri.conf.json`, `Cargo.toml` and `package.json`
+  in the build only; the repo keeps `0.1.0`. Bump `major.minor` there for a
+  new series (`0.2.0` → `0.2.<run>`, above every `0.1.x`). Releases before
+  this scheme are tagged `v0.1.0-build.<n>` and report `0.1.0`, which every
+  new release is above. Re-running a run whose release was already
+  published fails on purpose: start a new run instead.
 - **Changelog**: the first-parent commits since the previous non-prerelease
-  release.
+  release. The same list is the `notes` of `latest.json`, which the update
+  notice summarizes.
 - **Checks before publishing**: on both platforms the server sidecar is
   started on its own and must answer `/api/health` and serve a snapshot of the
   checkout (`scripts/smoke-sidecar.ts`); then the installer is installed and
@@ -678,6 +687,65 @@ and publishes a GitHub Release marked as latest:
   marked latest.
 - **Unsigned**: the installers are not code signed. Windows SmartScreen shows
   "Windows protected your PC" on first run: *More info → Run anyway*.
+
+### In-app updates
+
+The desktop app updates itself from GitHub releases, and only when the user
+says so.
+
+- **Checks**: 15 s after startup and every 4 hours the app reads
+  `https://github.com/luisMDev/gitmentat/releases/latest/download/latest.json`
+  (`plugins.updater.endpoints` in `src-tauri/tauri.conf.json`;
+  `tauri-plugin-updater`, driven by `src-tauri/src/updater.rs` and
+  `src/web/updater.ts`). *Settings → Check for updates* checks on demand and
+  says "You're up to date." when there is nothing newer.
+- **Notice**: when a newer version exists, a card in the bottom-right corner
+  says "GitMentat <version> is available", with the first changes of the
+  release, **Update and restart** and **Later**. Later hides that version
+  from the automatic checks for a day; a manual check shows it again. Nothing
+  is downloaded or installed until the user clicks Update and restart; then
+  the card shows the download progress, and the app relaunches on the new
+  version (`tauri-plugin-process`; on Windows the installer restarts it).
+  <img src="assets/screenshots/update-notice.png" alt="Update notice" width="32%">
+  <img src="assets/screenshots/update-progress.png" alt="Download progress" width="32%">
+  <img src="assets/screenshots/update-up-to-date.png" alt="Check for updates: You're up to date" width="32%">
+- **Which installs update themselves**: the NSIS installer (`*-setup.exe`) on
+  Windows and the AppImage on Linux. The `.msi` and `.deb` stay
+  manual-install: the notice still tells them about a new version, with a
+  **Download** button to the release instead. A binary run straight from
+  `target/` (not from a bundle) cannot update itself either.
+- **Signatures**: every update is checked against the public key in
+  `tauri.conf.json` (`plugins.updater.pubkey`) before it is installed. The
+  release workflow signs the installers with the private key in the repo
+  secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`
+  (`src-tauri/tauri.release.conf.json` turns on `createUpdaterArtifacts`),
+  and `scripts/updater-manifest.ts` writes `latest.json` with the version,
+  notes, `pub_date` and, for `windows-x86_64` and `linux-x86_64` (plus the
+  `-nsis` / `-appimage` variants), the download URL and signature.
+- **Key backup**: the key pair was made with `tauri signer generate` (with a
+  password). The owner keeps a copy of the private key at
+  `~/.tauri/gitmentat-updater.key`, its password at
+  `~/.tauri/gitmentat-updater.key.password` and the public key at
+  `~/.tauri/gitmentat-updater.key.pub` (all `chmod 600`, outside any repo).
+  Never commit them. **If the private key or its password is lost, installed
+  apps can no longer accept updates**: a new key pair means a new public key
+  in `tauri.conf.json`, and every install has to be updated by hand once to a
+  release that carries it.
+- **Web build**: in a browser none of this exists (no checks, no notice, no
+  settings entry).
+- **Testing an update locally** (Linux): build an AppImage at the current
+  version, then a newer one signed with the key
+  (`bun scripts/release-version.ts write 0.1.2`, then
+  `TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/gitmentat-updater.key)"
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/gitmentat-updater.key.password)"
+  bun run desktop:build --bundles appimage --config src-tauri/tauri.release.conf.json`),
+  put the new AppImage and its `.sig` in a folder, write a manifest with
+  `bun scripts/updater-manifest.ts ... --base-url http://127.0.0.1:8765`
+  (it needs a `*-setup.exe` + `.sig` too; dummies do), serve the folder
+  (`python3 -m http.server 8765`) and start the old AppImage with
+  `GITMENTAT_UPDATER_ENDPOINT=http://127.0.0.1:8765/latest.json`. The
+  override is for testing only: it accepts loopback URLs only, and the
+  download must still carry a valid signature.
 
 ### How it works
 
@@ -704,9 +772,11 @@ and publishes a GitHub Release marked as latest:
   load in the webview; http(s) URLs are handed to the system browser
   (`tauri-plugin-opener`, from Rust). Under WSL2 that is the Windows default
   browser.
-- **Security**: the webview's only IPC permission is `dialog:allow-open`
+- **Security**: the webview's IPC permissions are `dialog:allow-open`
   (`src-tauri/capabilities/main.json`), for the folder picker of "Add
-  repository"; starting the server and opening links happen natively. The CSP allows scripts, styles, fonts and
+  repository", `process:allow-restart` for the relaunch after an update, and
+  the app's own `update_check` / `update_install` commands; starting the
+  server and opening links happen natively. The CSP allows scripts, styles, fonts and
   images from the app itself only, and connections to `http://127.0.0.1:*`
   and `ws://127.0.0.1:*`. The server accepts the webview's origin
   (`tauri://localhost`, or `http(s)://tauri.localhost` on Windows) and keeps
