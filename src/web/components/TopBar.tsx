@@ -1,4 +1,5 @@
-import { Monitor, Moon, Settings2, Sun } from "lucide-react";
+import type * as React from "react";
+import { Monitor, Moon, RefreshCw, Settings2, Sun } from "lucide-react";
 import { SUMMARY_LANGUAGES, type Project, type RepoEntry, type Settings, type SummaryLanguage } from "../../shared/types.ts";
 import type { ProjectSummary } from "../projectSummary.ts";
 import { Logo } from "./Logo.tsx";
@@ -7,6 +8,8 @@ import { api } from "../api.ts";
 import { useTheme, type ThemeChoice } from "../theme.ts";
 import { setClassicGraph, setFoldStyle, setGraphMessages, useGraphView, type FoldStyle } from "../graphMode.ts";
 import { cn } from "../lib/utils.ts";
+import { isDesktopApp } from "../native.ts";
+import { checkForUpdates, showUpdateNotice, useUpdater } from "../updater.ts";
 import { Button } from "./ui/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select.tsx";
@@ -67,6 +70,41 @@ const THEMES: { value: ThemeChoice; label: string; icon: typeof Sun }[] = [
   { value: "dark", label: "Dark", icon: Moon },
   { value: "system", label: "System", icon: Monitor },
 ];
+
+/** Settings popover section of the desktop app: the running version and "Check for updates". */
+function UpdatesSection() {
+  const { currentVersion, available, phase, lastManual } = useUpdater();
+  const checking = phase.kind === "checking";
+  let feedback: React.ReactNode = null;
+  if (checking) feedback = "Checking…";
+  else if (available)
+    feedback = (
+      <>
+        GitMentat {available.version} is available.{" "}
+        <button type="button" className="text-primary hover:underline" onClick={showUpdateNotice}>
+          Show
+        </button>
+      </>
+    );
+  else if (lastManual?.outcome === "upToDate") feedback = "You're up to date.";
+  else if (lastManual?.outcome === "error") feedback = <span className="text-danger">Could not check: {lastManual.message}</span>;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs font-medium text-muted-foreground">
+        Updates{currentVersion ? " · GitMentat " + currentVersion : ""}
+      </span>
+      <Button variant="outline" size="sm" className="w-full" disabled={checking || phase.kind === "downloading"} onClick={() => void checkForUpdates(true)}>
+        <RefreshCw className={cn(checking && "animate-spin")} />
+        Check for updates
+      </Button>
+      {feedback ? (
+        <p className="text-xs text-muted-foreground" role="status">
+          {feedback}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 function SettingsPopover({ settings }: { settings: Settings | null }) {
   const [theme, setTheme] = useTheme();
@@ -208,6 +246,7 @@ function SettingsPopover({ settings }: { settings: Settings | null }) {
             ))}
           </ToggleGroup>
         </div>
+        {isDesktopApp() ? <UpdatesSection /> : null}
       </PopoverContent>
     </Popover>
   );

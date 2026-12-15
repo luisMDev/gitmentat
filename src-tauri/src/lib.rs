@@ -5,7 +5,8 @@
 //! initialization script, and stops the server when the app exits. The
 //! webview talks to the server over HTTP and WebSocket; its only IPC
 //! permission is the native folder picker of the dialog plugin ("Add
-//! repository"). External links are opened in the system browser from here.
+//! repository") and the relaunch after an update. External links are opened
+//! in the system browser from here. In-app updates live in `updater`.
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
@@ -22,13 +23,15 @@ use tauri::{AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder}
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_window_state::StateFlags;
 
+mod updater;
+
 const MAIN_WINDOW: &str = "main";
 const SIDECAR_NAME: &str = "gat-server";
 /// How many of the server's last output lines are kept to show if it dies.
 const LOG_LINES: usize = 40;
 
 /// The running server process and what the window needs to know about it.
-struct Sidecar {
+pub(crate) struct Sidecar {
     child: Mutex<Option<Child>>,
     /// Held open for the server's lifetime: when this pipe closes (the app
     /// exits or crashes), the server exits too (GAT_EXIT_ON_STDIN_EOF).
@@ -50,7 +53,7 @@ impl Sidecar {
     }
 
     /// Stops the server: SIGTERM, a short grace period, then SIGKILL.
-    fn stop(&self) {
+    pub(crate) fn stop(&self) {
         self.stopping.store(true, Ordering::SeqCst);
         drop(self.stdin.lock().unwrap().take());
         let Some(mut child) = self.child.lock().unwrap().take() else {
@@ -279,6 +282,8 @@ pub fn run() {
         stopping: AtomicBool::new(false),
     });
     let setup_sidecar = sidecar.clone();
+    let mut context = tauri::generate_context!();
+    updater::apply_endpoint_override(&mut context);
 
     let app = tauri::Builder::default()
         // Native folder picker for "Add repository" (capability: dialog:allow-open).
@@ -295,6 +300,17 @@ pub fn run() {
                 .with_state_flags(window_state_flags())
                 .build(),
         )
+        // In-app updates: the UI checks and installs through the commands in
+        // `updater`, and relaunches with the process plugin
+        // (capability: process:allow-restart).
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .manage(updater::PendingUpdate::default())
+        .manage(sidecar.clone())
+        .invoke_handler(tauri::generate_handler![
+            updater::update_check,
+            updater::update_install
+        ])
         .setup(move |app| {
             let sidecar = setup_sidecar;
             let port = free_port()?;
@@ -327,7 +343,7 @@ pub fn run() {
             create_main_window(app.handle(), &format!("http://127.0.0.1:{port}"), sidecar)?;
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building the GitMentat app");
 
     app.run(move |_app, event| {

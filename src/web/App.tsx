@@ -4,6 +4,8 @@ import { useLocalStorage, useNow } from "./hooks.ts";
 import { TopBar } from "./components/TopBar.tsx";
 import { AddRepoPanel, useFolderBrowser } from "./components/AddRepo.tsx";
 import { RepoPane } from "./components/RepoPane.tsx";
+import { UpdateNotice } from "./components/UpdateNotice.tsx";
+import { startUpdateChecks } from "./updater.ts";
 import { cn } from "./lib/utils.ts";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "./components/ui/resizable.tsx";
 import { MINIMIZED_KEY, minimizedIn, paneLayoutKey, toggleMinimized, validPaneLayout, type MinimizedMap } from "./paneLayout.ts";
@@ -201,6 +203,9 @@ export function App() {
     return out;
   }, [state.projects, state.snapshots, state.sync]);
 
+  // Desktop app only: look for a newer release on startup and every few hours.
+  React.useEffect(startUpdateChecks, []);
+
   return (
     <div className="flex h-full flex-col">
       <TopBar
@@ -281,6 +286,7 @@ export function App() {
         )}
       </main>
       {browser.dialog}
+      <UpdateNotice />
       <RemoveRepoDialog target={removing} projects={state.projects} onClose={() => setRemoving(null)} onError={setError} />
     </div>
   );

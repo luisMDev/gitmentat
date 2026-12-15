@@ -1,10 +1,17 @@
 # Builds the GitMentat desktop app (Tauri) for Windows and Linux on every push to the
 # default branch and publishes the installers as a GitHub Release.
 #
-# Tags: v<app version>-build.<run number>, e.g. v0.1.0-build.12. The run number
-# only grows, so tags never collide; a re-run of the same run that finds its
-# tag taken adds the attempt (v0.1.0-build.12.2). The app version itself comes
-# from src-tauri/tauri.conf.json and is not changed here.
+# Versions: <major>.<minor>.<run number>, e.g. 0.1.57, tagged v0.1.57. major.minor
+# come from src-tauri/tauri.conf.json (bump them there for a new series); the
+# run number only grows, so every release is a strictly greater semver, which
+# the in-app updater needs (scripts/release-version.ts). The version is written
+# into tauri.conf.json, Cargo.toml and package.json at build time only.
+#
+# In-app updates: the NSIS installer and the AppImage are signed for the
+# updater (TAURI_SIGNING_PRIVATE_KEY / _PASSWORD secrets, public key in
+# tauri.conf.json), and the release carries latest.json listing them
+# (scripts/updater-manifest.ts). Installed apps read it from
+# releases/latest/download/latest.json. .msi and .deb installs update by hand.
 #
 # Runs on the default branch publish a normal release marked as latest. Manual
 # runs (workflow_dispatch) on any other branch publish a prerelease that is not
@@ -29,8 +36,39 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  version:
+    name: Pick version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      - name: Compute version
+        id: version
+        run: |
+          version=$(bun scripts/release-version.ts compute "$GITHUB_RUN_NUMBER")
+          tag="v${version}"
+          # A re-run of a run whose release was already published: the version
+          # belongs to that release, and a new build needs a new run.
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::release $tag already exists; start a new run instead of re-running this one"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Release version $version ($tag)"
+
   build:
     name: Build (${{ matrix.name }})
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -77,6 +115,9 @@ jobs:
 
       - run: bun install --frozen-lockfile
 
+      - name: Set app version
+        run: bun scripts/release-version.ts write ${{ needs.version.outputs.version }}
+
       # The server sidecar is built and checked on its own first: a broken
       # server would otherwise only show up as an error page inside the app.
       - name: Build server sidecar
@@ -87,9 +128,13 @@ jobs:
         run: bun scripts/smoke-sidecar.ts src-tauri/binaries/gat-server-*
 
       # desktop:build rebuilds the sidecar (seconds), builds the UI, the app and
-      # the installers.
+      # the installers. tauri.release.conf.json turns on createUpdaterArtifacts:
+      # every installer gets a <file>.sig made with the updater signing key.
       - name: Build app and installers
-        run: bun run desktop:build --bundles ${{ matrix.bundles }}
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: bun run desktop:build --bundles ${{ matrix.bundles }} --config src-tauri/tauri.release.conf.json
 
       # Install the package and start the installed app for a few seconds: it
       # must still be running and its server sidecar must be running with it.
@@ -130,22 +175,30 @@ jobs:
           path: |
             src-tauri/target/release/bundle/deb/*.deb
             src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/appimage/*.AppImage.sig
             src-tauri/target/release/bundle/nsis/*-setup.exe
+            src-tauri/target/release/bundle/nsis/*-setup.exe.sig
             src-tauri/target/release/bundle/msi/*.msi
 
   release:
     name: Publish release
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
       IS_DEFAULT_BRANCH: ${{ github.ref_name == github.event.repository.default_branch }}
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: ${{ needs.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
 
       - uses: actions/download-artifact@v4
         with:
@@ -153,39 +206,33 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Pick tag and name assets
-        id: tag
+      # Not "assets/": the repo has its own assets/ directory. Tauri names the
+      # files <product>_<version>_<arch>..., and the version already carries
+      # the build number.
+      - name: Collect assets
         run: |
-          version=$(jq -r .version src-tauri/tauri.conf.json)
-          tag="v${version}-build.${GITHUB_RUN_NUMBER}"
-          if gh release view "$tag" > /dev/null 2>&1 || git rev-parse -q --verify "refs/tags/$tag" > /dev/null; then
-            tag="${tag}.${GITHUB_RUN_ATTEMPT}"
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          # Tauri names files <product>_<version>_<arch>...; put the build in the
-          # name too, so downloads from different releases are told apart.
-          # Not "assets/": the repo has its own assets/ directory.
           mkdir release-assets
-          for f in $(find artifacts -type f); do
-            name=$(basename "$f")
-            cp "$f" "release-assets/${name/_${version}_/_${tag#v}_}"
-          done
-          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          find artifacts -type f -exec cp {} release-assets/ \;
           ls -l release-assets
 
       - name: Write changelog
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           prev=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')
+          # The changes alone go into latest.json: the update notice shows them.
+          if [ -n "$prev" ] && git rev-parse -q --verify "refs/tags/$prev" > /dev/null; then
+            git log --first-parent --pretty='- %s (%h)' "$prev..HEAD" > changes.md
+          else
+            git log --first-parent --pretty='- %s (%h)' -n 30 > changes.md
+          fi
           {
             echo "GitMentat desktop build of \`${GITHUB_SHA::7}\` from \`${GITHUB_REF_NAME}\`."
             echo
             echo "## Downloads"
             echo
-            echo "- **Windows**: \`*-setup.exe\` (installer, per user) or \`*.msi\`."
-            echo "- **Linux**: \`*.AppImage\` (portable: \`chmod +x\` and run) or \`*.deb\` (Debian/Ubuntu)."
+            echo "- **Windows**: \`*-setup.exe\` (installer, per user; updates itself) or \`*.msi\` (updates by hand)."
+            echo "- **Linux**: \`*.AppImage\` (portable: \`chmod +x\` and run; updates itself) or \`*.deb\` (Debian/Ubuntu; updates by hand)."
+            echo
+            echo "Installed from the setup.exe or the AppImage, the app offers new versions itself (\`latest.json\`, signed updates). With the .msi or .deb, download the new version from the releases page."
             echo
             echo "The builds are not code signed. Windows SmartScreen may say \"Windows protected your PC\": choose **More info**, then **Run anyway**."
             echo
@@ -196,21 +243,25 @@ jobs:
             echo "## Changes"
             echo
             if [ -n "$prev" ] && git rev-parse -q --verify "refs/tags/$prev" > /dev/null; then
-              git log --first-parent --pretty='- %s (%h)' "$prev..HEAD"
+              cat changes.md
               echo
               echo "Since [$prev](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${prev}...${TAG})."
             else
               echo "First release. Latest commits:"
               echo
-              git log --first-parent --pretty='- %s (%h)' -n 30
+              cat changes.md
             fi
           } > notes.md
           cat notes.md
 
+      - name: Write updater manifest
+        run: |
+          bun scripts/updater-manifest.ts --dir release-assets --version "$VERSION" --tag "$TAG" \
+            --repo "$GITHUB_REPOSITORY" --notes changes.md --out release-assets/latest.json
+          cat release-assets/latest.json
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+
       - name: Create release
-        env:
-          TAG: ${{ steps.tag.outputs.tag }}
-          VERSION: ${{ steps.tag.outputs.version }}
         run: |
           if [ "$IS_DEFAULT_BRANCH" = "true" ]; then
             flags=(--latest)
@@ -219,6 +270,6 @@ jobs:
           fi
           gh release create "$TAG" release-assets/* \
             --target "$GITHUB_SHA" \
-            --title "GitMentat $VERSION (build ${TAG#*-build.})" \
+            --title "GitMentat $VERSION" \
             --notes-file notes.md \
             "${flags[@]}"
