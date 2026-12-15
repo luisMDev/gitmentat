@@ -22,10 +22,19 @@ const outDir = join(root, "src-tauri", "binaries");
 mkdirSync(outDir, { recursive: true });
 const outfile = join(outDir, "gat-server-" + triple + ext);
 
-const proc = Bun.spawnSync(["bun", "build", "--compile", "--minify", "src/server/index.ts", "--outfile", outfile], {
-  cwd: root,
-  stdout: "inherit",
-  stderr: "inherit",
-});
-if (proc.exitCode !== 0) process.exit(proc.exitCode ?? 1);
+// On Windows the previous binary can stay locked for a moment after it ran
+// (the CI smoke test starts it just before desktop:build rebuilds it), and
+// Bun then fails to move the new one into place with EPERM. Retry a few times.
+const attempts = ext ? 5 : 1;
+for (let attempt = 1; ; attempt++) {
+  const proc = Bun.spawnSync(["bun", "build", "--compile", "--minify", "src/server/index.ts", "--outfile", outfile], {
+    cwd: root,
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  if (proc.exitCode === 0) break;
+  if (attempt >= attempts) process.exit(proc.exitCode ?? 1);
+  console.warn(`[build-sidecar] build failed (attempt ${attempt} of ${attempts}); retrying in 3 s`);
+  await Bun.sleep(3000);
+}
 console.log("[build-sidecar] " + outfile);
