@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import type { GithubRepoStatus, Project, RepoEntry, RepoId, RepoSnapshot, RepoSyncState, ServerMessage, Settings, TimelineEntry, TimelineStatus } from "../shared/types.ts";
+import type { FocusTarget, GithubRepoStatus, Project, RepoEntry, RepoId, RepoSnapshot, RepoSyncState, ServerMessage, Settings, TimelineEntry, TimelineStatus } from "../shared/types.ts";
 import { orderById } from "../shared/projects.ts";
 import { wsUrl } from "./serverUrl.ts";
 
@@ -26,6 +26,8 @@ export interface AppState {
   sync: Record<RepoId, RepoSyncState>;
   github: Record<RepoId, GithubRepoStatus>;
   timeline: Record<RepoId, RepoTimeline>;
+  /** The last focus request (CLI `focus`) not yet carried out by its repo pane. */
+  focus: FocusTarget | null;
 }
 
 /** What the client knows of a repo's merge timeline. */
@@ -35,7 +37,7 @@ export interface RepoTimeline {
   entries: Record<number, TimelineEntry> | null;
 }
 
-let state: AppState = { connected: false, everConnected: false, serverExit: null, loaded: false, repos: [], projects: [], activeProjectId: null, settings: null, snapshots: {}, sync: {}, github: {}, timeline: {} };
+let state: AppState = { connected: false, everConnected: false, serverExit: null, loaded: false, repos: [], projects: [], activeProjectId: null, settings: null, snapshots: {}, sync: {}, github: {}, timeline: {}, focus: null };
 const listeners = new Set<() => void>();
 
 function setState(next: AppState): void {
@@ -78,6 +80,9 @@ function apply(msg: ServerMessage): void {
       setState({ ...state, timeline: { ...state.timeline, [msg.repoId]: { status: msg.status, entries: prev?.entries ?? null } } });
       break;
     }
+    case "focus":
+      setState({ ...state, focus: msg.focus });
+      break;
     case "timelineEntry": {
       const prev = state.timeline[msg.repoId];
       // Before the list is loaded the GET brings every entry; nothing to merge into yet.
@@ -102,6 +107,11 @@ export function setActiveProjectLocally(id: string): void {
  */
 export function setProjectOrderLocally(ids: readonly string[]): void {
   setState({ ...state, projects: orderById(state.projects, ids) });
+}
+
+/** A repo pane carried out a focus request; later mounts of the pane must not repeat it. */
+export function clearFocus(nonce: number): void {
+  if (state.focus?.nonce === nonce) setState({ ...state, focus: null });
 }
 
 /** Stores a repo's timeline as loaded over HTTP; entries that arrived meanwhile and are newer win. */

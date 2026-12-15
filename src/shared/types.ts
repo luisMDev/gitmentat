@@ -447,7 +447,46 @@ export type ServerMessage =
   | { type: "sync"; repoId: RepoId; sync: RepoSyncState }
   | { type: "github"; repoId: RepoId; status: GithubRepoStatus }
   | { type: "timeline"; repoId: RepoId; status: TimelineStatus }
-  | { type: "timelineEntry"; repoId: RepoId; entry: TimelineEntry };
+  | { type: "timelineEntry"; repoId: RepoId; entry: TimelineEntry }
+  | { type: "focus"; focus: FocusTarget };
+
+/** Repo drawer tabs a focus request can open. */
+export const DRAWER_TABS = ["branches", "prs", "timeline"] as const;
+export type FocusDrawer = (typeof DRAWER_TABS)[number];
+
+/**
+ * POST /api/focus (the CLI's `focus` command): points the open windows at a
+ * repository, and optionally at a branch or commit in its graph. The server
+ * has already switched to `projectId` when it sends this.
+ */
+export interface FocusTarget {
+  repoId: RepoId;
+  /** The tab that shows the repository. */
+  projectId: string;
+  /** Branch key ("refs/heads/x" or a remote ref) to select and scroll to. */
+  branchKey: string | null;
+  /** Full hash of a commit to scroll to (when no branch is given). */
+  commit: string | null;
+  /** Drawer tab to open, or null to leave the drawer as it is. */
+  drawer: FocusDrawer | null;
+  /** Unique per request, so the same target can be focused twice. */
+  nonce: number;
+}
+
+/**
+ * GET /api/state: everything the UI knows, in one call (the CLI's `state`
+ * command). Snapshots are left out; GET /api/repos/:id/snapshot has them.
+ */
+export interface AppStateResponse {
+  repos: RepoEntry[];
+  projects: Project[];
+  activeProjectId: string;
+  settings: Settings;
+  sync: Record<RepoId, RepoSyncState>;
+  github: Record<RepoId, GithubRepoStatus>;
+  /** Connected UI windows (WebSocket clients). 0: no window is open to show changes. */
+  clients: number;
+}
 
 export interface ApiError {
   error: string;
