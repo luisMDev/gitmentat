@@ -3,6 +3,8 @@ import { Monitor, Moon, RefreshCw, Settings2, Sun } from "lucide-react";
 import { SUMMARY_LANGUAGES, type Project, type RepoEntry, type Settings, type SummaryLanguage } from "../../shared/types.ts";
 import type { ProjectSummary } from "../projectSummary.ts";
 import { Logo } from "./Logo.tsx";
+import { LoadProgressBadge } from "./Loading.tsx";
+import type { LoadProgress } from "../loadProgress.ts";
 import { ProjectTabs } from "./ProjectTabs.tsx";
 import { api } from "../api.ts";
 import { useTheme, type ThemeChoice } from "../theme.ts";
@@ -36,6 +38,8 @@ interface Props {
   connected: boolean;
   /** The desktop app reported that the server process exited. */
   serverStopped?: boolean;
+  /** First snapshot loads; null hides the badge. */
+  progress?: LoadProgress | null;
 }
 
 /**
@@ -262,6 +266,7 @@ export function TopBar({
   settings,
   connected,
   serverStopped = false,
+  progress = null,
 }: Props) {
   return (
     <header className="relative z-20 mx-3 mt-2 flex flex-col px-1">
@@ -272,6 +277,7 @@ export function TopBar({
         </span>
         <ProjectTabs projects={projects} activeId={activeProjectId} repos={allRepos} summaries={summaries} onError={onError} />
         <div className="flex items-center justify-end gap-1">
+          {progress && connected && !serverStopped ? <LoadProgressBadge progress={progress} /> : null}
           <ConnectionBadge connected={connected} serverStopped={serverStopped} />
           <SettingsPopover settings={settings} />
         </div>

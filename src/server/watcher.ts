@@ -55,6 +55,8 @@ export class RepoWatcher {
   private fingerprinting = false;
   private disposed = false;
   private readonly owners = new OwnerCache();
+  /** True once the first snapshot build finished, successfully or not. */
+  firstBuildDone = false;
 
   constructor(
     readonly repo: RepoEntry,
@@ -63,9 +65,18 @@ export class RepoWatcher {
     this.commitLimit = cb.getSettings().commitLimit;
   }
 
+  /**
+   * Builds the first snapshot, then starts the triggers. The repository can be
+   * removed while the first build runs (dispose); nothing starts after that.
+   */
   async start(): Promise<void> {
     await this.rebuild();
+    if (this.disposed) return;
     await this.watchGitDir();
+    if (this.disposed) {
+      this.fsWatcher?.close();
+      return;
+    }
     this.fingerprintTimer = setInterval(() => void this.checkFingerprint(), FINGERPRINT_INTERVAL_MS);
     this.scheduleFetch(FIRST_FETCH_DELAY_MS);
   }
@@ -165,6 +176,8 @@ export class RepoWatcher {
   private async buildOnce(): Promise<void> {
     try {
       const snap = await buildSnapshot(this.repo, this.commitLimit, this.owners);
+      // Removed while building: the clients no longer know this repository.
+      if (this.disposed) return;
       const content = JSON.stringify({ ...snap, generatedAt: 0 });
       const hadError = this.sync.snapshotError !== null;
       this.sync = { ...this.sync, lastSnapshotAt: snap.generatedAt, snapshotError: null };
@@ -174,17 +187,21 @@ export class RepoWatcher {
       this.snapshot = snap;
       this.cb.onSnapshot(snap);
     } catch (e) {
+      if (this.disposed) return;
       const msg = (e as Error).message;
       if (this.sync.snapshotError !== msg) {
         this.sync = { ...this.sync, snapshotError: msg };
         this.cb.onSync(this.sync);
       }
+    } finally {
+      if (!this.disposed) this.firstBuildDone = true;
     }
   }
 
   private scheduleFetch(delayMs: number): void {
     if (this.fetchTimer) clearTimeout(this.fetchTimer);
     this.fetchTimer = null;
+    if (this.disposed) return;
     const interval = this.cb.getSettings().fetchIntervalSec;
     const enabled = interval > 0 && !this.disposed;
     const nextFetchAt = enabled ? Date.now() + delayMs : null;

@@ -1,5 +1,7 @@
 import * as React from "react";
-import { useAppState, type ServerExit } from "./store.ts";
+import { retryNow, useAppState, type ServerExit } from "./store.ts";
+import { ServerWaiting } from "./components/Loading.tsx";
+import { loadProgress } from "./loadProgress.ts";
 import { useLocalStorage, useNow } from "./hooks.ts";
 import { TopBar } from "./components/TopBar.tsx";
 import { AddRepoPanel, useFolderBrowser } from "./components/AddRepo.tsx";
@@ -197,6 +199,7 @@ export function App() {
   const browser = useFolderBrowser(active?.id);
   // Every repository is watched by the server whatever tab is open, so the
   // summaries of the other tabs come from data the client already has.
+  const progress = React.useMemo(() => loadProgress(state.repos, state.snapshots, state.sync), [state.repos, state.snapshots, state.sync]);
   const summaries = React.useMemo(() => {
     const out: Record<string, ProjectSummary> = {};
     for (const p of state.projects) out[p.id] = summarizeProject(p, state.snapshots, state.sync);
@@ -224,6 +227,7 @@ export function App() {
         settings={state.settings}
         connected={state.connected}
         serverStopped={!!state.serverExit}
+        progress={state.loaded ? progress : null}
       />
       {error ? (
         <div className="mx-3 mt-2 flex items-center gap-3 rounded-xl border border-danger/30 bg-danger/10 px-4 py-2 text-sm text-foreground" role="alert">
@@ -243,7 +247,11 @@ export function App() {
           <ServerStopped exit={state.serverExit} />
         ) : !state.loaded ? (
           <EmptyCard>
-            <p className="text-muted-foreground">{state.connected ? "Loading…" : "Waiting for the GitMentat server…"}</p>
+            {state.connected ? (
+              <p className="text-muted-foreground">Loading…</p>
+            ) : (
+              <ServerWaiting since={state.waitingSince ?? Date.now()} failedAttempts={state.failedAttempts} onRetry={retryNow} />
+            )}
           </EmptyCard>
         ) : tabRepos.length === 0 ? (
           <EmptyCard>

@@ -29,9 +29,15 @@ export class Hub {
 
   private constructor(private readonly config: ConfigStore) {}
 
+  /**
+   * Loads the config and starts one watcher per repository in the background:
+   * the server can listen right away, and each repository's first snapshot
+   * reaches the clients when it is ready (over WSL a big repository can take
+   * a minute). `loadProgress()` says how many first builds have finished.
+   */
   static async create(): Promise<Hub> {
     const hub = new Hub(await ConfigStore.load());
-    await Promise.all(hub.config.repos.map((r) => hub.startWatcher(r)));
+    for (const r of hub.config.repos) hub.startWatcher(r);
     return hub;
   }
 
@@ -58,6 +64,18 @@ export class Hub {
   /** Connected UI windows. */
   get clientCount(): number {
     return this.clients.size;
+  }
+
+  /** How many watched repositories finished their first snapshot build (successfully or not). */
+  loadProgress(): { total: number; loaded: number; failed: number } {
+    let loaded = 0;
+    let failed = 0;
+    for (const w of this.watchers.values()) {
+      if (!w.firstBuildDone) continue;
+      loaded++;
+      if (!w.snapshot) failed++;
+    }
+    return { total: this.watchers.size, loaded, failed };
   }
 
   /** Fetch and snapshot state of every watched repository. */
@@ -132,7 +150,10 @@ export class Hub {
     await this.reconcile();
   }
 
-  /** Watches exactly the repositories some project holds. */
+  /**
+   * Watches exactly the repositories some project holds. New watchers start in
+   * the background; their first snapshot follows as a "snapshot" message.
+   */
   private async reconcile(): Promise<void> {
     const wanted = this.config.repos;
     const ids = new Set(wanted.map((r) => r.id));
@@ -142,7 +163,7 @@ export class Hub {
       this.watchers.delete(id);
       notifyRepoRemoved(id);
     }
-    await Promise.all(wanted.filter((r) => !this.watchers.has(r.id)).map((r) => this.startWatcher(r)));
+    for (const r of wanted) if (!this.watchers.has(r.id)) this.startWatcher(r);
     this.broadcastRepos();
   }
 
@@ -192,7 +213,8 @@ export class Hub {
     return w;
   }
 
-  private async startWatcher(entry: RepoEntry): Promise<void> {
+  /** Creates and registers a watcher, and starts it without waiting for its first snapshot. */
+  private startWatcher(entry: RepoEntry): void {
     const w = new RepoWatcher(entry, {
       getSettings: () => this.settings,
       onSnapshot: (snapshot) => {
@@ -202,11 +224,9 @@ export class Hub {
       onSync: (sync) => this.broadcast({ type: "sync", repoId: entry.id, sync }),
     });
     this.watchers.set(entry.id, w);
-    try {
-      await w.start();
-    } catch (e) {
+    w.start().catch((e: unknown) => {
       console.error("[hub] " + entry.path + ": " + (e as Error).message);
-    }
+    });
   }
 
   private reposMessage(): ServerMessage {
