@@ -28,6 +28,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs.tsx";
 import { GithubStatusLine, PrFilterBar, PrList } from "./PrList.tsx";
 import { collectPrs, defaultPrFilter, type DrawerTab, type PrFilter } from "../prList.ts";
 import { GitBranch, GitPullRequest, History } from "lucide-react";
+import { RepoLoadFailed, RepoLoading } from "./Loading.tsx";
 import { clearFocus, type RepoTimeline } from "../store.ts";
 import { TimelinePanel, useRepoTimeline } from "./TimelinePanel.tsx";
 import type { TimelineEntry } from "../../shared/types.ts";
@@ -373,7 +374,7 @@ export function RepoPane({ repo, snapshot, sync, github, timeline, connected, su
           <header className="pane-header">
             {headerProps ? <RepoHeader {...headerProps} /> : <h2 className="ph-name">{repo.name}</h2>}
 
-            {sync?.snapshotError ? <p className="pane-error">Cannot read this repository: {sync.snapshotError}</p> : null}
+            {snapshot && sync?.snapshotError ? <p className="pane-error">Cannot read this repository: {sync.snapshotError}</p> : null}
             {error ? (
               <p className="pane-error" onClick={() => setError(null)} title="Click to dismiss">
                 {error}
@@ -382,7 +383,7 @@ export function RepoPane({ repo, snapshot, sync, github, timeline, connected, su
           </header>
 
           {!snapshot ? (
-            <p className="px-4 py-6 text-muted-foreground">{sync?.snapshotError ? "" : "Reading repository…"}</p>
+            sync?.snapshotError ? <RepoLoadFailed error={sync.snapshotError} /> : <RepoLoading />
           ) : (
             <>
               {missingNote && !drawer ? <p className="pane-note">{missingNote}</p> : null}

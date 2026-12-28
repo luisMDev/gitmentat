@@ -14,6 +14,10 @@ export interface AppState {
   connected: boolean;
   /** True once a WebSocket connection was open at least once. */
   everConnected: boolean;
+  /** Unix ms since when the client has been trying to connect (page load, or the last drop); null while connected. */
+  waitingSince: number | null;
+  /** Failed connection attempts since `waitingSince`. */
+  failedAttempts: number;
   serverExit: ServerExit | null;
   /** True once the first "repos" message arrived. */
   loaded: boolean;
@@ -37,7 +41,7 @@ export interface RepoTimeline {
   entries: Record<number, TimelineEntry> | null;
 }
 
-let state: AppState = { connected: false, everConnected: false, serverExit: null, loaded: false, repos: [], projects: [], activeProjectId: null, settings: null, snapshots: {}, sync: {}, github: {}, timeline: {}, focus: null };
+let state: AppState = { connected: false, everConnected: false, waitingSince: Date.now(), failedAttempts: 0, serverExit: null, loaded: false, repos: [], projects: [], activeProjectId: null, settings: null, snapshots: {}, sync: {}, github: {}, timeline: {}, focus: null };
 const listeners = new Set<() => void>();
 
 function setState(next: AppState): void {
@@ -170,12 +174,24 @@ export function connect(): void {
 }
 
 let watching = false;
+let socket: WebSocket | null = null;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Skips the backoff wait and tries to connect now (the waiting screen's "Retry now"). */
+export function retryNow(): void {
+  if (state.connected || !retryTimer) return;
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  retryMs = 500;
+  open();
+}
 
 function open(): void {
   const ws = new WebSocket(wsUrl());
+  socket = ws;
   ws.onopen = () => {
     retryMs = 500;
-    setState({ ...state, connected: true, everConnected: true });
+    setState({ ...state, connected: true, everConnected: true, waitingSince: null, failedAttempts: 0 });
   };
   ws.onmessage = (ev) => {
     try {
@@ -185,8 +201,18 @@ function open(): void {
     }
   };
   ws.onclose = () => {
-    setState({ ...state, connected: false });
-    setTimeout(open, retryMs);
+    if (socket !== ws) return;
+    const wasConnected = state.connected;
+    setState({
+      ...state,
+      connected: false,
+      waitingSince: wasConnected ? Date.now() : (state.waitingSince ?? Date.now()),
+      failedAttempts: wasConnected ? 0 : state.failedAttempts + 1,
+    });
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      open();
+    }, retryMs);
     retryMs = Math.min(retryMs * 2, 5000);
   };
 }

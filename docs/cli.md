@@ -263,7 +263,7 @@ The CLI uses the existing endpoints (`/api/repos`, `/api/projects`,
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/health` | Now also returns `app: "gitmentat"`, `version`, `pid`, `platform`, `clients`. |
+| `GET /api/health` | Now also returns `app: "gitmentat"`, `version`, `pid`, `platform`, `clients`, and `repos: { total, loaded, failed }`: how many first snapshot builds have finished (they run in the background after startup; `failed` counts the ones that ended in an error). |
 | `GET /api/state` | Everything the UI knows, in one call (`AppStateResponse`). |
 | `GET /api/repos/:id/github` | The repository's GitHub status (`GithubRepoStatus`). |
 | `POST /api/focus` | `{ repoId, projectId?, branch?, commit?, drawer? }`. Switches to a tab that shows the repository and broadcasts a `focus` WebSocket message the UI carries out. 404 for an unknown repository, branch or commit; 400 for a bad drawer or a tab that does not hold the repository. |

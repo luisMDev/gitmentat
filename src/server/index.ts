@@ -154,6 +154,8 @@ async function handleApi(req: Request, url: URL, origin: string | null): Promise
       platform: process.platform,
       configPath: hub.configPath,
       clients: hub.clientCount,
+      // First snapshot builds finished so far (they run in the background after start).
+      repos: hub.loadProgress(),
       timeline: timeline ? { db: timeline.db.path, schemaVersion: timeline.db.schemaVersion } : null,
     });
   }
@@ -289,7 +291,7 @@ async function handleApi(req: Request, url: URL, origin: string | null): Promise
       }
     } else if (parts[2] === "snapshot" && method === "GET") {
       const snap = hub.getSnapshot(id);
-      return snap ? ok(snap) : ok({ error: "Snapshot not ready yet." }, 503);
+      return snap ? ok(snap) : ok({ error: "Snapshot not ready yet.", code: "not_ready" }, 503);
     } else if (parts[2] === "fetch" && method === "POST") {
       void hub.fetchNow(id);
       github.refresh(id);

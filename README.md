@@ -786,6 +786,14 @@ says so.
   runs. `src/web/serverUrl.ts` uses it only if it is a loopback http(s) origin
   (same rule as `?server=`). The window shows right away; the UI's normal
   reconnect loop covers the second or so the server needs to start.
+- **Startup**: the server listens as soon as its config is loaded. Each
+  repository's first snapshot is built in the background (over WSL a big
+  repository can take a minute) and reaches the window when it is ready; the
+  top bar shows "3 of 7 repositories" meanwhile, a pane still loading shows a
+  placeholder, and one whose first build failed shows the error without
+  holding the others back. Until the first connection the waiting screen says,
+  after 10 s, that it is taking longer than expected and, after 30 s, that the
+  server could not be reached, while it keeps retrying.
 - **Stopping**: on app exit the sidecar gets SIGTERM, then SIGKILL after
   1.5 s. If the app dies without cleaning up (crash, SIGKILL), the server still
   goes: its stdin is a pipe held by the app, and on Linux it is also started
